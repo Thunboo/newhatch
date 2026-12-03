@@ -1,4 +1,7 @@
 mod catalog;
+mod chain_auth;
+mod chain_cookies;
+mod chain_membership;
 pub mod chains;
 mod record;
 pub(crate) mod rules;
@@ -91,6 +94,16 @@ fn run_writer(
             if !should_persist(&session) {
                 continue;
             }
+            let credentials = chain_auth::Credentials::from_session(
+                session.protocol,
+                &session.c2s,
+                &session.s2c,
+                chain_cookies::RequestScope::from_metadata(
+                    session.http.host.as_deref(),
+                    session.http.path.as_deref(),
+                ),
+                session.ended_at,
+            );
             let id = next_session_id;
             next_session_id = next_session_id.saturating_add(1);
             let location = segments.append(
@@ -100,12 +113,12 @@ fn run_writer(
                 &session.c2s,
                 &session.s2c,
             )?;
-            pending_rows.push((id, session, location));
+            pending_rows.push((id, session, location, credentials));
         }
         segments.flush_active(&connection)?;
 
         let transaction = connection.transaction()?;
-        for (id, session, location) in pending_rows {
+        for (id, session, location, credentials) in pending_rows {
             transaction.execute(
                 r#"
                 INSERT INTO sessions(
@@ -116,11 +129,13 @@ fn run_writer(
                     contains_flag, flag_direction, flag_count,
                     incomplete, http_method, http_host, http_path,
                     http_status, http_content_type, collector_id,
-                    first_payload_c2s_at, first_payload_s2c_at
+                    first_payload_c2s_at, first_payload_s2c_at,
+                    connection_id, chain_cookie, chain_authorization,
+                    chain_cookie_pairs, chain_set_cookie, chain_auth_version
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
                     ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
-                    ?22, ?23, ?24, ?25, ?26
+                    ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32
                 )
                 "#,
                 params![
@@ -150,6 +165,12 @@ fn run_writer(
                     session.collector_id,
                     session.first_payload_c2s_at,
                     session.first_payload_s2c_at,
+                    session.connection_id,
+                    credentials.cookie,
+                    credentials.authorization,
+                    credentials.cookie_pairs,
+                    credentials.response_cookies.metadata(),
+                    chain_auth::CHAIN_AUTH_VERSION,
                 ],
             )?;
         }
@@ -209,6 +230,7 @@ mod tests {
 
         sender
             .blocking_send(CompletedSession {
+                connection_id: "test-connection".into(),
                 collector_id: "local".into(),
                 first_payload_c2s_at: None,
                 first_payload_s2c_at: None,
@@ -230,6 +252,7 @@ mod tests {
             .unwrap();
         sender
             .blocking_send(CompletedSession {
+                connection_id: "test-connection".into(),
                 collector_id: "local".into(),
                 first_payload_c2s_at: Some(1),
                 first_payload_s2c_at: Some(2),
@@ -272,6 +295,7 @@ mod tests {
     #[test]
     fn persistence_policy_discards_only_empty_raw_tcp_sessions() {
         let session = CompletedSession {
+            connection_id: "test-connection".into(),
             collector_id: "local".into(),
             first_payload_c2s_at: None,
             first_payload_s2c_at: None,

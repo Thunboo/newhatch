@@ -84,6 +84,12 @@ pub fn migrate(connection: &Connection) -> Result<()> {
         ("collector_id", "TEXT"),
         ("first_payload_c2s_at", "INTEGER"),
         ("first_payload_s2c_at", "INTEGER"),
+        ("connection_id", "TEXT"),
+        ("chain_cookie", "BLOB"),
+        ("chain_authorization", "BLOB"),
+        ("chain_cookie_pairs", "BLOB"),
+        ("chain_set_cookie", "TEXT"),
+        ("chain_auth_version", "INTEGER"),
     ] {
         if !columns.iter().any(|column| column == name) {
             connection.execute_batch(&format!("ALTER TABLE sessions ADD COLUMN {name} {kind}"))?;

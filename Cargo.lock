@@ -620,6 +620,7 @@ dependencies = [
  "argon2",
  "async-trait",
  "axum",
+ "blake2",
  "crc32fast",
  "httparse",
  "libc",

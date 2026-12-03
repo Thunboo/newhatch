@@ -4,6 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use rand_core::{OsRng, RngCore};
 use regex::bytes::Regex;
 use tokio::sync::mpsc;
 
@@ -260,6 +261,7 @@ impl Probe {
 }
 
 struct FlowState {
+    connection_id: String,
     collector_id: String,
     first_payload_c2s_at: Option<i64>,
     first_payload_s2c_at: Option<i64>,
@@ -294,7 +296,10 @@ impl FlowState {
         timestamp: i64,
         max_stream_bytes: usize,
     ) -> Self {
+        let mut identity = [0u8; 16];
+        OsRng.fill_bytes(&mut identity);
         Self {
+            connection_id: format!("{:032x}", u128::from_ne_bytes(identity)),
             collector_id,
             source_id,
             key,
@@ -608,6 +613,7 @@ impl FlowState {
         let s2c_flags = crate::payload_text::flag_count(regex, &exchange.s2c);
         let (_, http) = protocol::classify(&exchange.c2s, &exchange.s2c);
         CompletedSession {
+            connection_id: self.connection_id.clone(),
             collector_id: self.collector_id.clone(),
             source_id: self.source_id,
             first_payload_c2s_at: exchange.request_times.first,
@@ -674,6 +680,7 @@ impl FlowState {
             );
         }
         vec![CompletedSession {
+            connection_id: self.connection_id,
             collector_id: self.collector_id,
             source_id: self.source_id,
             first_payload_c2s_at: self.first_payload_c2s_at,
@@ -1264,6 +1271,8 @@ mod atomic_tests {
         assert_eq!(two[0].flag_direction, FlagDirection::S2c);
         assert_eq!(two[0].c2s, second);
         assert_eq!(two[0].s2c, reply_two);
+        assert_eq!(one[0].connection_id, two[0].connection_id);
+        assert!(!one[0].connection_id.is_empty());
         assert!(flow.c2s.bytes.is_empty() && flow.s2c.bytes.is_empty());
         assert!(flow.finish(true, &flags()).is_empty());
     }
@@ -1369,6 +1378,7 @@ mod atomic_tests {
 
     #[test]
     fn same_endpoints_new_client_syn_is_a_new_tcp_connection() {
+        assert_ne!(flow(1024).connection_id, flow(1024).connection_id);
         let mut flow = flow(1024);
         let mut same = packet(Direction::C2s, 1000, b"", 100);
         same.packet.syn = true;
@@ -1646,7 +1656,7 @@ mod atomic_tests {
                     Direction::C2s,
                     1001 + (req_a.len() + req_b.len()) as u32,
                     &large_request,
-                    2_000_000,
+                    20_000_000,
                 ),
             })
             .await
@@ -1656,7 +1666,7 @@ mod atomic_tests {
             runtime.senders[0]
                 .send(IngressPacket {
                     collector_id: "test-box".into(),
-                    packet: packet(Direction::S2c, sequence, chunk, 2_100_000 + index as i64),
+                    packet: packet(Direction::S2c, sequence, chunk, 20_100_000 + index as i64),
                 })
                 .await
                 .unwrap();
@@ -1703,7 +1713,7 @@ mod atomic_tests {
         assert_eq!(
             chains.items.len(),
             2,
-            "request capture starts determine chain gaps even inside one TCP connection"
+            "idle gaps after responses split chains even inside one TCP connection"
         );
         assert_eq!(chains.items[0].session_count, 1);
         drop(runtime);

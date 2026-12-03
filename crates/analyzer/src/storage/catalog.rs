@@ -143,7 +143,7 @@ impl Catalog {
                    s.flag_direction, s.flag_count, s.suricata_alerts, s.incomplete,
                    s.http_method, s.http_host, s.http_path, s.http_status,
                    s.http_content_type, s.collector_id,
-                   s.first_payload_c2s_at, s.first_payload_s2c_at
+                   s.first_payload_c2s_at, s.first_payload_s2c_at, s.connection_id
             FROM sessions s
             JOIN sources src ON src.id = s.source_id
             WHERE (s.protocol != 0 OR s.bytes_c2s != 0 OR s.bytes_s2c != 0)
@@ -217,7 +217,7 @@ impl Catalog {
                        s.flag_direction, s.flag_count, s.suricata_alerts, s.incomplete,
                        s.http_method, s.http_host, s.http_path, s.http_status,
                        s.http_content_type, s.collector_id,
-                       s.first_payload_c2s_at, s.first_payload_s2c_at,
+                       s.first_payload_c2s_at, s.first_payload_s2c_at, s.connection_id,
                        s.segment_id, seg.filename,
                        s.segment_offset, s.record_length
                 FROM sessions s
@@ -229,10 +229,10 @@ impl Catalog {
                 |row| {
                     Ok(StoredSession {
                         summary: map_session_summary(row)?,
-                        segment_id: row.get(25)?,
-                        segment_filename: row.get(26)?,
-                        segment_offset: row.get::<_, i64>(27)? as u64,
-                        record_length: row.get::<_, i64>(28)? as u64,
+                        segment_id: row.get(26)?,
+                        segment_filename: row.get(27)?,
+                        segment_offset: row.get::<_, i64>(28)? as u64,
+                        record_length: row.get::<_, i64>(29)? as u64,
                     })
                 },
             )
@@ -275,6 +275,7 @@ pub(super) fn map_session_summary(row: &Row<'_>) -> rusqlite::Result<SessionSumm
     let direction_value: i64 = row.get(13)?;
     Ok(SessionSummary {
         known_matches: Vec::new(),
+        connection_id: row.get(25)?,
         collector_id: row.get(22)?,
         first_payload_c2s_at: row.get(23)?,
         first_payload_s2c_at: row.get(24)?,

@@ -385,6 +385,7 @@ async fn payload_and_searches_stored_sessions_with_bounded_continuation_and_chai
             _ => (b"noise".to_vec(), vec![], false),
         };
         assert!(writer.try_store(CompletedSession {
+            connection_id: "test-connection".into(),
             collector_id: "test".into(),
             first_payload_c2s_at: Some(id),
             first_payload_s2c_at: Some(id),
@@ -450,7 +451,28 @@ async fn payload_and_searches_stored_sessions_with_bounded_continuation_and_chai
     let chains = get(format!("/api/chains?payload={terms}&contains_flag=true")).await;
     assert_eq!(chains["items"].as_array().unwrap().len(), 1);
     assert_eq!(chains["items"][0]["id"], 1);
-    assert_eq!(chains["items"][0]["session_count"], 2001);
+    assert_eq!(chains["items"][0]["session_count"], 100);
+    let alpha = payload_query(&["alpha".into()]);
+    let context = get(format!("/api/chains?payload={alpha}&contains_flag=true")).await;
+    let ids: Vec<_> = context["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        vec![2002, 1],
+        "non-flag alpha context and a later flagged reply share a chain"
+    );
+    assert_eq!(context["items"][0]["session_count"], 2);
+    let flag_free = get(format!("/api/chains?payload={alpha}&contains_flag=false")).await;
+    assert_eq!(flag_free["items"], serde_json::json!([]));
+    let standalone = get(format!("/api/sessions?payload={alpha}&contains_flag=false")).await;
+    assert_eq!(
+        standalone["items"][0]["id"], 2002,
+        "standalone flags remain a per-session condition"
+    );
     let no_match = get(format!("/api/sessions?payload={terms}&contains_flag=false")).await;
     assert_eq!(no_match["items"], serde_json::json!([]));
 }
@@ -807,7 +829,7 @@ async fn chains_share_auth_boundary_and_validate_filters_and_cursors() {
 }
 
 #[tokio::test]
-async fn buckets_classify_more_than_2000_members_per_chain_and_per_page() {
+async fn buckets_classify_capped_connections_and_more_than_2000_members_per_page() {
     use newhatch_analyzer::{
         domain::{CompletedSession, FlagDirection, SessionProtocol, SourceInput},
         storage::{start_writer, SessionFilter},
@@ -836,8 +858,9 @@ async fn buckets_classify_more_than_2000_members_per_chain_and_per_page() {
             for member in 0..member_count {
                 let last = member + 1 == member_count;
                 let target = if last { "/hit" } else { "/noise" };
-                let started_at = chain * 4_000_000 + member * 100_000;
+                let started_at = chain * 20_000_000 + member * 100_000;
                 assert!(writer.try_store(CompletedSession {
+                    connection_id: "test-connection".into(),
                     collector_id: "test".into(),
                     source_id,
                     started_at,
@@ -880,7 +903,7 @@ async fn buckets_classify_more_than_2000_members_per_chain_and_per_page() {
     .unwrap();
     drop(writer);
     let session = login(&app, "").await;
-    for (source_id, chain_count, member_count) in [(1, 1, 2101), (2, 100, 21)] {
+    for (source_id, chain_count, member_count) in [(1, 1, 1), (2, 100, 21)] {
         let mut rule_id = None;
         for (target, matching) in [("/hit", true), ("/missing", false)] {
             let rule = catalog
@@ -933,6 +956,105 @@ async fn buckets_classify_more_than_2000_members_per_chain_and_per_page() {
                 }
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn parallel_chain_buckets_and_member_pages_use_exact_membership() {
+    use newhatch_analyzer::{
+        domain::{CompletedSession, FlagDirection, SessionProtocol, SourceInput},
+        storage::{start_writer, SessionFilter},
+    };
+    let (app, dir) = app("86400s", "false");
+    let catalog = Catalog::open(dir.path().join("index.sqlite")).unwrap();
+    catalog
+        .create_source(&SourceInput {
+            name: "web".into(),
+            port: 8080,
+            enabled: true,
+        })
+        .unwrap();
+    let writer = start_writer(
+        catalog.clone(),
+        dir.path().to_owned(),
+        std::time::Duration::from_secs(1800),
+        3,
+        16,
+    )
+    .unwrap();
+    for (id, connection, path) in [
+        (1, "a", "/start"),
+        (2, "b", "/noise"),
+        (3, "a", "/hit"),
+        (4, "b", "/noise"),
+    ] {
+        let started_at = match id {
+            1 => 0,
+            2 => 500_000,
+            3 => 8_500_000,
+            _ => 600_000,
+        };
+        assert!(writer.try_store(CompletedSession {
+            connection_id: connection.into(),
+            collector_id: "test".into(),
+            source_id: 1,
+            started_at,
+            ended_at: if id == 1 { 4_000_000 } else { started_at + 1 },
+            first_payload_c2s_at: None,
+            first_payload_s2c_at: None,
+            client_ip: "10.0.0.2".parse().unwrap(),
+            client_port: if connection == "a" { 40000 } else { 40001 },
+            server_ip: "10.0.0.1".parse().unwrap(),
+            server_port: 8080,
+            protocol: SessionProtocol::Http,
+            c2s: format!("GET {path} HTTP/1.1\r\nHost: test\r\n\r\n").into_bytes(),
+            s2c: b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            flag_direction: FlagDirection::None,
+            flag_count: 0,
+            incomplete: false,
+            http: Default::default(),
+        }));
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while catalog
+            .list_sessions(&SessionFilter {
+                limit: 1,
+                ..Default::default()
+            })
+            .unwrap()
+            .first()
+            .is_none_or(|s| s.id != 4)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(writer);
+    catalog.save_rule("team",None,serde_json::from_value(serde_json::json!({
+        "source_id":1,"label":"hit","steps":[[{"field":"path","op":"equals","value":"/hit"}]]
+    })).unwrap()).unwrap();
+    let session = login(&app, "").await;
+    for (path, expected) in [
+        ("/api/sessions?bucket=known", vec![3, 1]),
+        ("/api/sessions?bucket=unknown", vec![4, 2]),
+        ("/api/chains?bucket=known", vec![1]),
+        ("/api/chains?bucket=unknown", vec![2]),
+        ("/api/chains/1/sessions", vec![1, 3]),
+        ("/api/chains/2/sessions", vec![2, 4]),
+    ] {
+        let response = call(&app, "127.0.0.1:1", "GET", path, cookie(&session), "", &[]).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        let page: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 100_000).await.unwrap())
+                .unwrap();
+        let ids: Vec<_> = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_i64().unwrap())
+            .collect();
+        assert_eq!(ids, expected, "{path}");
     }
 }
 
@@ -991,6 +1113,7 @@ async fn check_owned_rules(highlighting_enabled: bool) {
         )
         .into_bytes();
         assert!(writer.try_store(CompletedSession {
+            connection_id: "test-connection".into(),
             collector_id: "test".into(),
             source_id: if i < 4 { 1 } else { 2 },
             started_at: i as i64 * 100_000,

@@ -101,6 +101,7 @@ pub struct HttpMetadata {
 
 #[derive(Clone, Debug)]
 pub struct CompletedSession {
+    pub connection_id: String,
     pub collector_id: String,
     pub first_payload_c2s_at: Option<i64>,
     pub first_payload_s2c_at: Option<i64>,
@@ -122,6 +123,7 @@ pub struct CompletedSession {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct SessionSummary {
+    pub connection_id: Option<String>,
     pub known_matches: Vec<crate::attack_rules::RuleMatch>,
     pub collector_id: Option<String>,
     pub first_payload_c2s_at: Option<i64>,
