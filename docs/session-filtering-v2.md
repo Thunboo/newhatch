@@ -18,8 +18,14 @@ directions, but never join bytes across the C2S/S2C boundary.
 An empty applied list adds no payload constraint; metadata filters still apply.
 Duplicates remain separate chips and consume separate limit slots.
 Payload chips do not support LogsQL, regex, field expressions or OR;
-operator-looking text is literal. A chain matches only when one member satisfies
-all payload and metadata conditions. Opening it retains all available members as context.
+operator-looking text is literal. In chain browsing, one member must satisfy all
+payload terms together with the non-flag metadata conditions. The flag predicate
+uses the complete chain: contains_flag=true requires a flag in any member;
+contains_flag=false requires no flagged members. Thus a registration request can
+satisfy a payload chip while a later response supplies the chain's flag. Payload
+terms themselves cannot be distributed across different members. Opening a chain
+retains all available members as context. Standalone browsing applies both flags
+and payload conditions to the same individual session.
 
 ## Canonical payload text
 

@@ -42,7 +42,8 @@ Each session contains:
 - S2C: exactly the corresponding final response, including the retained part
   of its body;
 - metadata for that session: source, collector, endpoints, capture timestamps,
-  HTTP fields, directional stored-byte counts and flag information.
+  HTTP fields, directional stored-byte counts and flag information. Sessions
+  emitted from one TCP connection share a connection_id for chain correlation.
 
 Metadata and flag matches must describe the individual stored session rather
 than being copied from the entire TCP connection. Use the existing FLAG_REGEX
@@ -196,11 +197,11 @@ The existing chain mechanism then groups stored sessions; preprocessing does
 not persist a separate chain or force all sessions from one TCP connection into
 one chain.
 
-Retain the existing collector/client/source correlation key, one-second
-start-to-start adjacency, on-demand assembly, filtering context, snapshots and
-query limits from [Session Chains](session-chains.md). Session timestamps used
-for this mechanism must belong to the atomic session, not every exchange being
-assigned the original TCP connection's start time.
+Chain assembly follows [Session Chains](session-chains.md#correlation): collector/
+client/Source isolation, connection or captured-credential evidence, twelve-second
+response-end-to-next-request idle gaps and a 100-step cap. Session timestamps belong to the
+atomic session, not the original TCP connection's start. On-demand assembly,
+filtering context, snapshots and bounded reads remain shared with browsing.
 
 In a chain card, display:
 

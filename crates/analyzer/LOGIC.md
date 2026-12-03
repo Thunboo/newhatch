@@ -8,7 +8,7 @@ This document is a code-oriented map of `crates/analyzer`. Product and architect
 AuthConfig::from_env + Config::from_env
                   |
                   v
-        Catalog::open -> SQLite migration -> canonical flag metadata rebuild
+        Catalog::open -> SQLite migration -> chain credentials + flag metadata indexing
                   |
                   +-> storage writer thread
                   +-> flow worker tasks
@@ -119,11 +119,16 @@ in `http_sessions.rs`.
 
 One blocking writer thread drains batches of up to 500 completed sessions. It rejects empty sessions, appends versioned C2S/S2C records to rotating segment files, syncs segment data, then commits metadata to SQLite. Payload retrieval uses segment filename, byte offset and record length and validates record identity, lengths and CRC32.
 
-`schema.rs` migrates collector/first-payload fields without rewriting segments.
+`schema.rs` adds nullable session metadata without rewriting segments.
+`chain_auth.rs` indexes captured HTTP credentials and backfills old rows in
+resumable startup batches. `chain_cookies.rs` parses the request and response
+cookies and checks the scope of issued cookies.
 `rules.rs` stores owner-scoped rule definitions and rebuilds retained canonical
 flag metadata in short batches before capture/API start when its revision changes.
-`chains.rs` computes sliding one-second groups with SQLite window queries,
-filter-independent membership, snapshot cursors and resumable payload search.
+`chain_membership.rs` provides the bounded connection/credential window callback;
+`chains.rs` owns request-local membership indexes, exact member IDs, snapshot
+cursors and resumable payload search. The grouping contract is in
+[Session Chains](../../docs/session-chains.md#correlation).
 Legacy NULL collector IDs partition as singletons. Each reader has an isolated
 transaction, a 2 MiB cache, file-backed sorting and SQL progress interruption.
 

@@ -95,18 +95,39 @@ CREATE TABLE sessions (
     http_content_type   TEXT,
     collector_id        TEXT,
     first_payload_c2s_at INTEGER,
-    first_payload_s2c_at INTEGER
+    first_payload_s2c_at INTEGER,
+    connection_id       TEXT,
+    chain_cookie        BLOB,
+    chain_authorization BLOB,
+    chain_cookie_pairs  BLOB,
+    chain_set_cookie    TEXT,
+    chain_auth_version  INTEGER
 );
 ```
 
 IPv4 addresses are stored as 4-byte blobs and IPv6 addresses as 16-byte blobs. Protocol and flag direction are compact integer enums. `suricata_alerts` is reserved but is not populated until correlation is implemented.
 
-An idempotent startup migration adds the three nullable chain fields to existing
+An idempotent startup migration adds nullable chain metadata to existing
 catalogs. New sessions preserve their originating collector (`local` for local
 capture); directional timestamps are the earliest observed non-empty payload
 capture times in Unix microseconds. Legacy NULL values remain unknown, and
 collector-less records stay singleton chains. Migration does not rewrite segment
 files or their direct record pointers.
+
+connection_id identifies one analyzer TCP assembly lifetime and stays NULL for old
+records. The chain credential fields store BLAKE2s fingerprints of request
+Authorization, the normalized request Cookie set, individual Cookie pairs, and
+issued Set-Cookie pairs. The Set-Cookie metadata also holds scope, expiry and
+whether the response replaced a cookie in the request. Credential values stay
+in the existing payload segments. The writer derives this index before committing
+new session metadata. Before readers or capture start, startup updates rows with
+missing or older chain_auth_version in batches of 200 and records version 2 even
+when credentials are absent. Each batch commits
+independently, so interrupted indexing resumes without rereading completed rows.
+Unreadable/corrupt payloads fail visibly and are not marked indexed. The operation
+neither invents old connection IDs nor modifies payloads/record pointers. Exact
+comparison and the legacy endpoint fallback are defined in
+[chain correlation](session-chains.md#correlation).
 
 ### Rule and representation metadata
 
@@ -177,7 +198,9 @@ It scans at most 2,000 candidates in pages/chunks of at most 200 and loads each
 candidate once for all terms. Matching/API limits are defined in
 [session filtering](session-filtering-v2.md).
 
-Chains are computed on demand without a chain table or copied payloads.
+Chains are computed on demand without persistent membership or copied payloads.
+Readers reuse a request-local, file-backed temporary index of session IDs and
+computed chain tokens; it is discarded with the reader.
 Each request uses one SQLite transaction; pagination pins insertion IDs while
 retention remains active. The complete correlation, filtering, reader admission,
 SQL deadlines/cache and continuation contract is in

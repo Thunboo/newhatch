@@ -19,9 +19,17 @@ npm --prefix frontend run build
 
 Rust tests cover analyzer-owned capture timestamps, retransmissions/empty
 directions, collector identity, additive legacy migration, payload-pointer
-preservation, exact one-second boundaries, sliding adjacency, all key components,
+preservation, slow responses followed by prompt requests, exact twelve-second
+response-end idle boundaries, overlapping/pipelined response endings and bounded
+expiry indexes, independent parallel-chain adjacency, TCP generations,
+exact optional Cookie/Authorization evidence, response cookie issuance across
+connections, language exclusion, scope, expiry, ambiguous issuance, latest-head selection without union,
+100/101-step boundaries (including equal timestamps), all key components,
 equal-time ordering, filtered full context, list/member pagination, late merging,
-retention, continuation after 2,000 payload candidates and SQL interruption.
+retention, continuation across capped chains after 2,000 payload candidates and
+SQL interruption. Legacy credential-indexing checks cover bounded fingerprints,
+resumable failures, repeated startup without payload rereads and unchanged segment
+bytes/pointers. A bounded active-head check verifies observable budget exhaustion.
 Budget checks cover positive timeout/VM-step configuration, raised defaults,
 per-reader cumulative SQL work, independent timeout/VM interruption and HTTP 503
 from chain list/member reads and session classification under a custom budget.
@@ -30,7 +38,10 @@ Payload filtering checks cover shared limits, 128/129 Unicode code points,
 duplicate terms, literal case-sensitive AND across both directions, rejection of
 cross-direction boundary matches and terms split across chain members. The API
 fixture searches beyond 2,000 candidates with a continuation cursor and verifies
-full chain context.
+full chain context. Combined flag/payload checks include non-flag registration
+context with a later flagged member, flag-free exclusion of mixed chains,
+unchanged standalone flag predicates and rejection of payload terms split across
+members.
 
 ## Browser Checks Without Docker
 
@@ -156,8 +167,9 @@ docker run --rm --shm-size=256m -v /tmp/newhatch-auth-ui:/results newhatch-auth-
 
 The browser image already includes `test/auth/*.spec.cjs`, including chain tests.
 For live target-host validation, use local capture and then the collector split:
-send successive connections to one Source within one second, a connection after
-a gap over one second, and traffic to a different Source. Check grouping and
+send successive requests on one connection, independent connections without
+credentials, connections sharing an explicit Cookie/Authorization value, a gap
+over twelve seconds after the previous response, 101 requests and traffic to a different Source. Check grouping and
 full-context flag filtering, then inspect both scroll levels with long streams.
 Legacy data should remain separately inspectable with unknown times. These
 checks require the user's actual Linux capture topology.
