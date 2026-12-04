@@ -99,6 +99,10 @@ async fn main() -> anyhow::Result<()> {
     api::serve(
         config.listen_addr,
         ApiState {
+            exports: newhatch_analyzer::exports::ExportStore::start(
+                &config.data_dir,
+                catalog.clone(),
+            )?,
             catalog,
             data_dir: config.data_dir,
             source_revision,

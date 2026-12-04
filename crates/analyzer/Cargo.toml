@@ -10,6 +10,8 @@ argon2.workspace = true
 blake2 = "0.10"
 async-trait.workspace = true
 axum.workspace = true
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 crc32fast.workspace = true
 httparse.workspace = true
 libc.workspace = true
@@ -21,7 +23,7 @@ rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["fs"] }
 tower-sessions.workspace = true
 time.workspace = true
 rand_core = { version = "0.6", features = ["getrandom"] }

@@ -132,6 +132,12 @@ cursors and resumable payload search. The grouping contract is in
 Legacy NULL collector IDs partition as singletons. Each reader has an isolated
 transaction, a 2 MiB cache, file-backed sorting and SQL progress interruption.
 
+### `exports.rs` and `api/exports.rs`
+
+A dedicated worker builds [source traffic exports](../../docs/mvp.md#source-traffic-exports)
+from a disk-backed snapshot of session IDs. The API lists jobs, streams ready
+files and deletes finished entries.
+
 ### `auth.rs` and `api.rs`
 
 `auth.rs` implements startup Argon2id credential hashing, bounded in-memory server-side sessions and local-peer/origin checks. `api.rs` provides minimal public health, login/logout/current-user endpoints, Source CRUD, cursor-based session listing, metadata filters, bounded payload substring search, directional payload retrieval, flag-match ranges and collector status. Blocking SQLite and file operations run through `spawn_blocking`.

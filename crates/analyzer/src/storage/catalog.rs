@@ -207,9 +207,15 @@ impl Catalog {
     }
 
     pub fn get_session(&self, id: i64) -> Result<Option<StoredSession>> {
-        let connection = self.connection()?;
+        Self::get_session_on(&self.connection()?, id)
+    }
+
+    pub(crate) fn get_session_on(
+        connection: &Connection,
+        id: i64,
+    ) -> Result<Option<StoredSession>> {
         connection
-            .query_row(
+            .prepare_cached(
                 r#"
                 SELECT s.id, s.source_id, src.name, s.started_at, s.ended_at,
                        s.client_ip, s.client_port, s.server_ip, s.server_port,
@@ -225,17 +231,16 @@ impl Catalog {
                 JOIN segments seg ON seg.id = s.segment_id
                 WHERE s.id = ?1
                 "#,
-                [id],
-                |row| {
-                    Ok(StoredSession {
-                        summary: map_session_summary(row)?,
-                        segment_id: row.get(26)?,
-                        segment_filename: row.get(27)?,
-                        segment_offset: row.get::<_, i64>(28)? as u64,
-                        record_length: row.get::<_, i64>(29)? as u64,
-                    })
-                },
-            )
+            )?
+            .query_row([id], |row| {
+                Ok(StoredSession {
+                    summary: map_session_summary(row)?,
+                    segment_id: row.get(26)?,
+                    segment_filename: row.get(27)?,
+                    segment_offset: row.get::<_, i64>(28)? as u64,
+                    record_length: row.get::<_, i64>(29)? as u64,
+                })
+            })
             .optional()
             .context("get session")
     }

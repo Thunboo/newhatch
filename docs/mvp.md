@@ -15,8 +15,8 @@ otherwise English. A sidebar switch above Sign out persists newhatch_language,
 updates document lang and locale-aware dates/numbers. No credentials enter storage.
 
 Desktop sidebar is fixed; remote mode shows analyzer and aggregate collector
-status lights, while local mode omits the collector light. Sources, Sessions and
-Collectors views are available. Authentication states and expired-login behavior
+status lights, while local mode omits the collector light. Sources, Sessions, Collectors and
+Exports views are available. Authentication states and expired-login behavior
 are defined in [authentication](authentication.md).
 
 ## Sources and collectors
@@ -102,6 +102,40 @@ cURL requires 7.87+ for --url-query; Python requires Python 3 and requests.
 Timeouts, redirects, destination overrides, authentication and response printing
 are defined in [Python replay](python-replay.md). Runnable execution checks are in
 [test/flag_test](../test/flag_test/README.md).
+
+## Source traffic exports
+
+Open **Exports**, choose a Source and enter a positive number of minutes (default
+5). **Entire available period** disables the minutes field and preserves its
+value. Creating an export snapshots the IDs already stored for the Source
+across collectors, protocols and both buckets. A timed selection includes both
+boundaries and uses capture end time. The entire-period selection includes all
+retained sessions. Sessions committed later stay out even if their capture
+timestamps fall inside the interval.
+
+Each UTF-8 JSONL line contains one whole stored session, ordered by capture end
+time and then session ID. Records carry capture timestamps in Unix microseconds,
+source, collector, endpoints, protocol, HTTP and flag metadata. Each direction
+has an `encoding` and `data` field. Readable UTF-8 (including tabs and line
+breaks) round-trips through JSON strings. Other bytes use standard Base64.
+Flag values, cookies and authorization headers remain as captured, subject to
+the analyzer's existing capture and retention limits.
+
+The analyzer writes files in the background. The list shows the source, period,
+bytes and completed/total sessions. Active pages poll over HTTP every second.
+Above 20 MiB the UI shows a warning and writing continues in the same file.
+An empty selection produces an empty JSONL file. Missing sessions, segment
+errors and write failures produce a failed entry with a reason and the last
+completed count. Downloads become available on successful completion.
+
+The protected API accepts `POST /api/exports` with `source_id` and `minutes`
+(null for the entire period, 5 if omitted). `GET /api/exports` accepts a
+`before` cursor and returns 50 entries per page. Use
+`GET /api/exports/{id}/download` for a streamed attachment and
+`DELETE /api/exports/{id}` for a finished or failed entry.
+Files and their index live under `DATA_DIR/exports`. Closing the browser
+leaves jobs running. Ready files survive analyzer restarts and segment retention
+until manually deleted. Interrupted jobs are marked failed on startup.
 
 ## Session Chains
 

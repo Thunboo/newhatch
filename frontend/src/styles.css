@@ -338,3 +338,16 @@ button:disabled { cursor: default; opacity: .5; }
   .chain-export-action { width: 60px; }
   .chain-export-action .export-logo-python { width: 52px; }
 }
+
+.export-form select { min-width: 0; height: 36px; border: 1px solid #d5d9dd; border-radius: 5px; background: white; padding: 0 9px; }
+.export-form input[type="number"]:disabled { background: #e9ecef; color: #777e87; cursor: not-allowed; }
+.export-table { width: 100%; min-width: 690px; border-collapse: collapse; text-align: left; font-size: 13px; }
+.export-table th { background: #f8f9fa; color: #656d76; font-weight: 600; }
+.export-table th, .export-table td { padding: 10px 12px; }
+.export-table td { border-top: 1px solid #d9dde1; }
+.export-table small { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.export-table progress { display: block; height: 8px; width: 100%; margin-top: 6px; accent-color: #376c50; }
+.export-warning { color: #865900; }
+.export-actions, .export-pages { display: flex; align-items: center; gap: 8px; }
+.export-download, .export-pages button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; text-decoration: none; background: white; color: #333a41; border: 1px solid #d9dde1; border-radius: 5px; }
+.export-pages { margin-top: 12px; }

@@ -64,6 +64,8 @@ pub fn migrate(connection: &Connection) -> Result<()> {
             ON sessions(started_at DESC);
         CREATE INDEX IF NOT EXISTS idx_sessions_source_time
             ON sessions(source_id, started_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_sessions_source_end
+            ON sessions(source_id, ended_at);
         CREATE INDEX IF NOT EXISTS idx_sessions_flag_time
             ON sessions(contains_flag, started_at DESC);
         CREATE INDEX IF NOT EXISTS idx_sessions_segment

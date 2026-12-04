@@ -5,6 +5,7 @@ import {
   Braces,
   Check,
   Flag,
+  FolderDown,
   ListFilter,
   Languages,
   LogOut,
@@ -32,6 +33,7 @@ import { TrafficFilters } from "./TrafficFilters";
 import type { TrafficFilterProps } from "./TrafficFilters";
 import { useTrafficFilters } from "./useTrafficFilters";
 import { ChainBrowser } from "./ChainBrowser";
+import { ExportsView } from "./ExportsView";
 import { RuleManager } from "./RuleManager";
 import { RuleLabels } from "./RuleLabels";
 import { useRuleHighlights } from "./useRuleHighlights";
@@ -44,7 +46,7 @@ import type {
   Collector,
 } from "./types";
 
-type View = "sessions" | "sources" | "collectors";
+type View = "sessions" | "sources" | "collectors" | "exports";
 type SourceSort = "name-asc" | "name-desc" | "port-asc" | "port-desc";
 
 const emptySource: SourceInput = { name: "", port: 8080, enabled: true };
@@ -317,6 +319,9 @@ function AuthenticatedApp({ onLogout, username }: { onLogout: () => Promise<void
           <button title={t("nav.collectors")} className={view === "collectors" ? "nav-item active" : "nav-item"} onClick={() => setView("collectors")}>
             <Server size={17} /> {t("nav.collectors")}
           </button>
+          <button title={t("nav.exports")} className={view === "exports" ? "nav-item active" : "nav-item"} onClick={() => setView("exports")}>
+            <FolderDown size={17} /> {t("nav.exports")}
+          </button>
         </nav>
         <div className="connection-statuses">
           <div className={online ? "connection online" : "connection offline"} title={online ? t("status.analyzerOnline") : t("status.analyzerOffline")}>
@@ -366,6 +371,8 @@ function AuthenticatedApp({ onLogout, username }: { onLogout: () => Promise<void
             onLoadOlder={() => void loadOlderSessions()}
             onSelect={setSelected}
           />
+        ) : view === "exports" ? (
+          <ExportsView sources={sources} />
         ) : view === "sources" ? (
           <SourcesView sources={sources} onChanged={loadSources} />
         ) : (

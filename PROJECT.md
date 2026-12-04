@@ -30,7 +30,7 @@ Startup and deployment: [README](README.md).
 | Filtering | Literal AND chips for sessions and chains, separate edited/applied sets and backend-supplied limits; [filtering](docs/session-filtering-v2.md) |
 | Triage | Known/Unsorted buckets, source/owner-scoped ordered HTTP rules and labels; [buckets](docs/session-buckets.md) |
 | Chains | Optional whole-session correlation, bounded queries, full-context cards and lazy payload loading; [chains](docs/session-chains.md) |
-| Export | Individual cURL/Python HTTP export and whole-chain Python replay; [Python contract](docs/python-replay.md) |
+| Export | [Source traffic JSONL files](docs/mvp.md#source-traffic-exports), individual cURL/Python HTTP export and whole-chain Python replay; [Python contract](docs/python-replay.md) |
 | Access | Single-user authentication, loopback analyzer API and nginx team-CIDR ingress; [authentication](docs/authentication.md) |
 | Local control | Keyboard-only `newhatchctl` for collector/analyzer/frontend lifecycle, status, configuration drift and logs; [control panel](newhatchctl-src/README.md) |
 | Split capture | Diskless collector, framed protobuf transport, analyzer-pushed Sources, collector-isolated flows and status counters; [architecture](docs/architecture.md#remote-collector-boundary) |
