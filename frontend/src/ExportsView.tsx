@@ -1,4 +1,4 @@
-import { Download, FolderDown, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Download, FolderDown, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent, MouseEvent } from "react";
 import { api } from "./api";
@@ -87,18 +87,23 @@ export function ExportsView({ sources }: { sources: Source[] }) {
   return <>
     <header className="page-header"><h1>{t("nav.exports")}</h1></header>
     <form className="source-form export-form" onSubmit={create}>
-      <label>{t("rules.source")}
-        <select required aria-label={t("rules.source")} value={source?.id ?? ""} onChange={event => setSelected(event.target.value)}>
-          {!sources.length && <option value="">{t("sources.empty")}</option>}
-          {sources.map(item => <option key={item.id} value={item.id}>{item.name} ({item.port})</option>)}
-        </select>
+      <label className="export-source">{t("rules.source")}
+        <span className="export-select">
+          <select required aria-label={t("rules.source")} value={source?.id ?? ""} onChange={event => setSelected(event.target.value)}>
+            {!sources.length && <option value="">{t("sources.empty")}</option>}
+            {sources.map(item => <option key={item.id} value={item.id}>{item.name} ({item.port})</option>)}
+          </select>
+          <ChevronDown size={16} aria-hidden="true" />
+        </span>
       </label>
-      <label>{t("exports.minutes")}
-        <input type="number" min="1" step="1" required disabled={entirePeriod} value={minutes}
-          onChange={event => setMinutes(event.target.value)} />
-      </label>
-      <label className="enabled-field"><input type="checkbox" checked={entirePeriod}
-        onChange={event => setEntirePeriod(event.target.checked)} />{t("exports.all")}</label>
+      <div className="export-period">
+        <label>{t("exports.minutes")}
+          <input type="number" min="1" step="1" required disabled={entirePeriod} value={minutes}
+            onChange={event => setMinutes(event.target.value)} />
+        </label>
+        <label className="enabled-field"><input type="checkbox" checked={entirePeriod}
+          onChange={event => setEntirePeriod(event.target.checked)} />{t("exports.all")}</label>
+      </div>
       <button className="primary-button" disabled={!source || saving}><Plus size={16} />{t("exports.create")}</button>
     </form>
     {(actionError || listError) && <div role="alert" className="error-strip">{actionError || listError}</div>}

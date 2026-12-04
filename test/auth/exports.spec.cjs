@@ -39,6 +39,17 @@ test("source export form, live progress, large file download and removal", async
   await page.getByLabel("Source", { exact: true }).selectOption("2");
   await minutes.fill("17");
   const all = page.getByLabel("Entire available period");
+  for (const width of [1440, 900, 768, 375, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const numberBox = await minutes.boundingBox();
+    const checkbox = await all.boundingBox();
+    expect(checkbox.x - (numberBox.x + numberBox.width)).toBeGreaterThanOrEqual(24);
+    expect(Math.abs((checkbox.y + checkbox.height / 2) - (numberBox.y + numberBox.height / 2))).toBeLessThan(1);
+    const select = await page.getByLabel("Source", { exact: true }).boundingBox();
+    const arrow = await page.locator(".export-select svg").boundingBox();
+    expect(select.x + select.width - (arrow.x + arrow.width)).toBeCloseTo(12, 0);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
   await all.check();
   await expect(minutes).toBeDisabled();
   await all.uncheck();

@@ -339,7 +339,14 @@ button:disabled { cursor: default; opacity: .5; }
   .chain-export-action .export-logo-python { width: 52px; }
 }
 
-.export-form select { min-width: 0; height: 36px; border: 1px solid #d5d9dd; border-radius: 5px; background: white; padding: 0 9px; }
+.export-form { display: flex; flex-wrap: wrap; align-items: end; }
+.export-source { flex: 1 1 180px; min-width: 0; max-width: 320px; }
+.export-select { position: relative; display: flex; min-width: 0; }
+.export-select select { appearance: none; width: 100%; min-width: 0; height: 36px; border: 1px solid #d5d9dd; border-radius: 5px; background: white; padding: 0 36px 0 9px; }
+.export-select svg { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.export-period { display: grid; grid-template-columns: minmax(0, 130px) auto; align-items: end; column-gap: 24px; max-width: 100%; }
+.export-period input[type="number"] { width: 100%; min-width: 0; }
+.export-period input[type="checkbox"] { margin: 0; }
 .export-form input[type="number"]:disabled { background: #e9ecef; color: #777e87; cursor: not-allowed; }
 .export-table { width: 100%; min-width: 690px; border-collapse: collapse; text-align: left; font-size: 13px; }
 .export-table th { background: #f8f9fa; color: #656d76; font-weight: 600; }
