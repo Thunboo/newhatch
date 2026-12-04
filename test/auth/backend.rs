@@ -38,8 +38,11 @@ fn app_with_chain_query_limits(
     chain_query_limits: ChainQueryLimits,
 ) -> (Router, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
+    let catalog = Catalog::open(dir.path().join("index.sqlite")).unwrap();
     let state = ApiState {
-        catalog: Catalog::open(dir.path().join("index.sqlite")).unwrap(),
+        exports: newhatch_analyzer::exports::ExportStore::start(dir.path(), catalog.clone())
+            .unwrap(),
+        catalog,
         data_dir: dir.path().to_owned(),
         source_revision: tokio::sync::watch::channel(0).0,
         flag_regex: regex::bytes::Regex::new("FLAG").unwrap(),
@@ -250,6 +253,10 @@ async fn every_data_route_and_future_route_is_protected() {
         ("GET", "/api/sessions/1/payload/s2c"),
         ("GET", "/api/sessions/1/flag-matches"),
         ("GET", "/api/sessions/1/http-events"),
+        ("GET", "/api/exports"),
+        ("POST", "/api/exports"),
+        ("DELETE", "/api/exports/1"),
+        ("GET", "/api/exports/1/download"),
         ("GET", "/api/attack-rules"),
         ("POST", "/api/attack-rules"),
         ("PUT", "/api/attack-rules/1"),
@@ -1473,4 +1480,150 @@ async fn check_owned_rules(highlighting_enabled: bool) {
         get("/api/sessions?bucket=known".into()).await["items"],
         serde_json::json!([])
     );
+}
+
+#[tokio::test]
+async fn export_api_creates_downloads_and_deletes_an_empty_jsonl_file() {
+    let (app, _dir) = app("86400s", "false");
+    let session = login(&app, "").await;
+    let auth = cookie(&session);
+    let request = |method, path, body| call(&app, "127.0.0.1:1", method, path, auth, body, &[]);
+    assert_eq!(
+        request("POST", "/api/sources", r#"{"name":"web","port":8080}"#)
+            .await
+            .status(),
+        201
+    );
+    assert_eq!(
+        request("POST", "/api/exports", r#"{"source_id":1,"minutes":0}"#)
+            .await
+            .status(),
+        400
+    );
+    let response = request("POST", "/api/exports", r#"{"source_id":1}"#).await;
+    assert_eq!(response.status(), 202);
+    let job: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(
+        job["period_end"].as_i64().unwrap() - job["period_start"].as_i64().unwrap(),
+        300_000_000
+    );
+    assert_eq!(job["total"], 0);
+    let start = std::time::Instant::now();
+    loop {
+        let response = request("GET", "/api/exports", "").await;
+        assert_eq!(response.status(), 200);
+        let page: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        if page["items"][0]["status"] == "ready" {
+            break;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "{page}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let file = request("GET", "/api/exports/1/download", "").await;
+    assert_eq!(file.status(), 200);
+    assert_eq!(
+        file.headers()["content-disposition"],
+        "attachment; filename=\"traffic-1.jsonl\""
+    );
+    assert!(to_bytes(file.into_body(), 1).await.unwrap().is_empty());
+    assert_eq!(request("DELETE", "/api/exports/1", "").await.status(), 204);
+    assert_eq!(
+        request("GET", "/api/exports/1/download", "").await.status(),
+        404
+    );
+}
+
+#[tokio::test]
+async fn export_download_streams_more_than_a_session_page_and_twenty_mib() {
+    use newhatch_analyzer::{
+        domain::{CompletedSession, FlagDirection, SessionProtocol, SourceInput},
+        storage::start_writer,
+    };
+    use std::time::{Duration, Instant};
+
+    let (app, dir) = app("86400s", "false");
+    let catalog = Catalog::open(dir.path().join("index.sqlite")).unwrap();
+    let source = catalog
+        .create_source(&SourceInput {
+            name: "bulk".into(),
+            port: 80,
+            enabled: true,
+        })
+        .unwrap();
+    let writer = start_writer(
+        catalog.clone(),
+        dir.path().to_owned(),
+        Duration::from_secs(60),
+        3,
+        300,
+    )
+    .unwrap();
+    const COUNT: usize = 205;
+    let payload = vec![b'x'; 100 * 1024];
+    for n in 1..=COUNT {
+        assert!(writer.try_store(CompletedSession {
+            connection_id: format!("conn-{n}"),
+            collector_id: "local".into(),
+            first_payload_c2s_at: None,
+            first_payload_s2c_at: None,
+            source_id: source.id,
+            started_at: 1,
+            ended_at: n as i64,
+            client_ip: "127.0.0.2".parse().unwrap(),
+            client_port: 9000,
+            server_ip: "127.0.0.1".parse().unwrap(),
+            server_port: 80,
+            protocol: SessionProtocol::RawTcp,
+            c2s: payload.clone(),
+            s2c: vec![0, 255, 1],
+            flag_direction: FlagDirection::None,
+            flag_count: 0,
+            incomplete: false,
+            http: Default::default(),
+        }));
+    }
+    drop(writer);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while catalog.get_session(COUNT as i64).unwrap().is_none() {
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let session = login(&app, "").await;
+    let auth = cookie(&session);
+    let request = |method, path, body| call(&app, "127.0.0.1:1", method, path, auth, body, &[]);
+    let response = request("POST", "/api/exports", r#"{"source_id":1,"minutes":null}"#).await;
+    assert_eq!(response.status(), 202);
+    let job: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(job["total"], COUNT);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let file = loop {
+        let response = request("GET", "/api/exports/1/download", "").await;
+        if response.status() == 200 {
+            break response;
+        }
+        assert_eq!(response.status(), 409);
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    };
+    let length: usize = file.headers()["content-length"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(length > 20 * 1024 * 1024);
+    let body = to_bytes(file.into_body(), length).await.unwrap();
+    assert_eq!(body.len(), length);
+    let lines: Vec<_> = std::str::from_utf8(&body).unwrap().lines().collect();
+    assert_eq!(lines.len(), COUNT);
+    for (n, line) in lines.into_iter().enumerate() {
+        let row: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert_eq!(row["id"], n + 1);
+        assert_eq!(row["c2s"]["data"].as_str().unwrap().as_bytes(), payload);
+    }
 }

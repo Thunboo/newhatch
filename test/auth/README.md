@@ -63,6 +63,13 @@ Refresh notices during Enter/Add; failure, retry and stale failure are covered.
 nginx generation checks also confirm that a full-length Unicode
 filter list fits one configured request-line buffer.
 
+Source export tests in the Rust suite check end-time selection, late arrivals,
+binary/text round trips, retention failures, persistence after restart, protected
+downloads and deletion. The API volume fixture streams more than 200 records
+and 20 MiB in one file. `exports.spec.cjs` covers the source/period form,
+background progress after navigation, the size warning, downloads, deletion
+and the Russian mobile view.
+
 ## Real Network Test
 
 ```bash

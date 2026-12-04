@@ -1,3 +1,5 @@
+mod exports;
+
 use std::{net::SocketAddr, path::PathBuf, str::FromStr, sync::Arc};
 
 use anyhow::{anyhow, Context};
@@ -27,6 +29,7 @@ use crate::{
 #[derive(Clone)]
 pub struct ApiState {
     pub catalog: Catalog,
+    pub exports: crate::exports::ExportStore,
     pub data_dir: PathBuf,
     pub source_revision: watch::Sender<u64>,
     pub flag_regex: regex::bytes::Regex,
@@ -159,6 +162,7 @@ pub fn router(state: ApiState, config: AuthConfig) -> Router {
             "/api/sources/{id}",
             put(update_source).delete(delete_source),
         )
+        .merge(exports::routes())
         .route("/api/sessions", get(list_sessions))
         .route("/api/chains", get(list_chains))
         .route("/api/chains/{id}/sessions", get(list_chain_members))
@@ -698,6 +702,9 @@ impl ApiError {
     }
 
     fn internal(error: anyhow::Error) -> Self {
+        if let Some(error) = error.downcast_ref::<crate::exports::ExportError>() {
+            return exports::export_error(error);
+        }
         if error
             .downcast_ref::<crate::attack_rules::StaleRuleMatch>()
             .is_some()

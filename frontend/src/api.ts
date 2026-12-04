@@ -1,5 +1,5 @@
 import type {
-  ChainPage,
+  ChainPage, TrafficExport, ExportPage,
   ChainMemberPage,
   FlagMatches,
   Session,
@@ -45,6 +45,18 @@ async function request<T>(path: string, init?: RequestInit, anonymous = false): 
 }
 
 export const api = {
+  listExports: (before: number | null, signal?: AbortSignal) =>
+    request<ExportPage>(before === null ? "/api/exports" : `/api/exports?before=${before}`, { signal }),
+  createExport: (sourceId: number, minutes: number | null) =>
+    request<TrafficExport>("/api/exports", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ source_id: sourceId, minutes }),
+    }),
+  async checkExportDownload(id: number) {
+    const response = await fetchApi(`/api/exports/${id}/download`, { method: "HEAD" });
+    if (!response.ok) throw new ApiError(response.status, `HTTP ${response.status}`);
+  },
+  deleteExport: (id: number) => request<void>(`/api/exports/${id}`, { method: "DELETE" }),
   listRules: () => request<AttackRule[]>("/api/attack-rules"),
   saveRule: (input: RuleInput, id?: number) => request<AttackRule>(id ? `/api/attack-rules/${id}` : "/api/attack-rules", {
     method: id ? "PUT" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input),

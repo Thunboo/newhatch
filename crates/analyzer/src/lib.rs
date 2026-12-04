@@ -5,6 +5,7 @@ pub mod capture;
 pub mod collector;
 pub mod config;
 pub mod domain;
+pub mod exports;
 pub mod flow;
 mod http_sessions;
 pub mod packet;

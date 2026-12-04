@@ -116,3 +116,17 @@ export type HttpEvent = {
   query: string; query_params: [string, string][]; request_body: string | null;
   status: string; response_body: string | null;
 };
+
+export type TrafficExport = {
+  id: number;
+  source_name: string;
+  period_start: number | null;
+  period_end: number;
+  status: "queued" | "running" | "ready" | "failed";
+  total: number;
+  completed: number;
+  bytes: number;
+  error: string | null;
+};
+
+export type ExportPage = { items: TrafficExport[]; next: number | null };

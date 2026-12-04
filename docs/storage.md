@@ -153,6 +153,10 @@ ON sessions(started_at DESC);
 CREATE INDEX idx_sessions_source_time
 ON sessions(source_id, started_at DESC);
 
+-- Source export selection by capture end time, with rowid as the tie-breaker.
+CREATE INDEX idx_sessions_source_end
+ON sessions(source_id, ended_at);
+
 CREATE INDEX idx_sessions_flag_time
 ON sessions(contains_flag, started_at DESC);
 
