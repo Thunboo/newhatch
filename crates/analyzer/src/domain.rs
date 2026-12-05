@@ -2,14 +2,45 @@ use std::{fmt, net::IpAddr, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
-pub use newhatch_protocol::{Direction, Endpoint, FlowKey, Source};
+pub use newhatch_protocol::{Direction, Endpoint, FlowKey};
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize)]
+pub struct Source {
+    pub id: i64,
+    #[serde(flatten)]
+    pub settings: SourceInput,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SourceInput {
+    pub collector_id: Option<String>,
     pub name: String,
     pub port: u16,
     #[serde(default = "default_enabled")]
     pub enabled: bool,
+}
+
+pub fn valid_collector_id(id: &str) -> bool {
+    !id.trim().is_empty() && id.len() <= 128
+}
+
+impl SourceInput {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.name.trim().is_empty(),
+            "source name must not be empty"
+        );
+        anyhow::ensure!(
+            self.name.trim().len() <= 80,
+            "source name must not exceed 80 bytes"
+        );
+        anyhow::ensure!(self.port != 0, "source port must be between 1 and 65535");
+        anyhow::ensure!(
+            self.collector_id.as_deref().is_none_or(valid_collector_id),
+            "collector ID must contain 1-128 bytes and cannot be blank"
+        );
+        Ok(())
+    }
 }
 
 fn default_enabled() -> bool {

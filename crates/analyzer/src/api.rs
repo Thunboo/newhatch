@@ -212,7 +212,7 @@ pub async fn serve(address: SocketAddr, state: ApiState, config: AuthConfig) -> 
 
 async fn list_sources(State(state): State<Arc<ApiState>>) -> Result<Json<Vec<Source>>, ApiError> {
     let catalog = state.catalog.clone();
-    let sources = blocking(move || catalog.list_sources(false)).await?;
+    let sources = blocking(move || catalog.list_sources()).await?;
     Ok(Json(sources))
 }
 
@@ -220,7 +220,7 @@ async fn create_source(
     State(state): State<Arc<ApiState>>,
     Json(input): Json<SourceInput>,
 ) -> Result<(StatusCode, Json<Source>), ApiError> {
-    validate_source_input(&input)?;
+    input.validate().map_err(ApiError::bad_request_error)?;
     let catalog = state.catalog.clone();
     let source = blocking(move || catalog.create_source(&input)).await?;
     notify_source_change(&state.source_revision);
@@ -232,7 +232,7 @@ async fn update_source(
     Path(id): Path<i64>,
     Json(input): Json<SourceInput>,
 ) -> Result<Json<Source>, ApiError> {
-    validate_source_input(&input)?;
+    input.validate().map_err(ApiError::bad_request_error)?;
     let catalog = state.catalog.clone();
     let source = blocking(move || catalog.update_source(id, &input)).await?;
     let source = source.ok_or_else(|| ApiError::not_found("source not found"))?;
@@ -628,23 +628,6 @@ fn notify_source_change(sender: &watch::Sender<u64>) {
     sender.send_modify(|revision| *revision = revision.wrapping_add(1));
 }
 
-fn validate_source_input(input: &SourceInput) -> Result<(), ApiError> {
-    if input.name.trim().is_empty() {
-        return Err(ApiError::bad_request("source name must not be empty"));
-    }
-    if input.name.trim().len() > 80 {
-        return Err(ApiError::bad_request(
-            "source name must not exceed 80 bytes",
-        ));
-    }
-    if input.port == 0 {
-        return Err(ApiError::bad_request(
-            "source port must be between 1 and 65535",
-        ));
-    }
-    Ok(())
-}
-
 async fn blocking<T, F>(operation: F) -> Result<T, ApiError>
 where
     T: Send + 'static,
@@ -743,7 +726,7 @@ impl ApiError {
             };
         }
         let message = if is_constraint_error(&error) {
-            "source port is already in use".to_owned()
+            "source port is already in use for this collector".to_owned()
         } else {
             "internal server error".to_owned()
         };

@@ -780,6 +780,7 @@ mod tests {
             for (name, port) in [("web", 8080), ("other", 9000)] {
                 catalog
                     .create_source(&SourceInput {
+                        collector_id: None,
                         name: name.into(),
                         port,
                         enabled: true,

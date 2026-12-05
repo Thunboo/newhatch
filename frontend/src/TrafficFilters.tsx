@@ -1,3 +1,4 @@
+import { formatSource } from "./format";
 import { Flag, Plus, Search, X } from "lucide-react";
 import type { FormEvent } from "react";
 import { useI18n } from "./i18n";
@@ -37,7 +38,7 @@ export function TrafficFilters(props: TrafficFilterProps & { grouped: boolean; o
       <select aria-label={t("sessions.sourceFilter")} value={props.filters.sourceId ?? ""}
         onChange={(event) => props.onFilters((current) => ({ ...current, sourceId: Number(event.target.value) || undefined }))}>
         <option value="">{t("sessions.allSources")}</option>
-        {props.sources.map((source) => <option key={source.id} value={source.id}>{source.name} :{source.port}</option>)}
+        {props.sources.map((source) => <option key={source.id} value={source.id}>{formatSource(source, t("sources.allCollectors"))}</option>)}
       </select>
       <label className="flag-toggle"><input type="checkbox" checked={props.filters.containsFlag ?? false}
         onChange={(event) => props.onFilters((current) => ({ ...current, containsFlag: event.target.checked || undefined }))} />

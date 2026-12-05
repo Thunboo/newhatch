@@ -2,7 +2,7 @@ import { ChevronDown, Download, FolderDown, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent, MouseEvent } from "react";
 import { api } from "./api";
-import { formatBytes, formatDateTime, messageOf } from "./format";
+import { formatBytes, formatDateTime, formatSource, messageOf } from "./format";
 import { useI18n } from "./i18n";
 import type { ExportPage, Source, TrafficExport } from "./types";
 
@@ -91,7 +91,7 @@ export function ExportsView({ sources }: { sources: Source[] }) {
         <span className="export-select">
           <select required aria-label={t("rules.source")} value={source?.id ?? ""} onChange={event => setSelected(event.target.value)}>
             {!sources.length && <option value="">{t("sources.empty")}</option>}
-            {sources.map(item => <option key={item.id} value={item.id}>{item.name} ({item.port})</option>)}
+            {sources.map(item => <option key={item.id} value={item.id}>{formatSource(item, t("sources.allCollectors"))}</option>)}
           </select>
           <ChevronDown size={16} aria-hidden="true" />
         </span>

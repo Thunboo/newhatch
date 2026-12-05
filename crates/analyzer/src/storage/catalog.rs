@@ -53,74 +53,81 @@ impl Catalog {
         open_connection(&self.path)
     }
 
-    pub fn list_sources(&self, enabled_only: bool) -> Result<Vec<Source>> {
+    pub fn list_sources(&self) -> Result<Vec<Source>> {
         let connection = self.connection()?;
-        let sql = if enabled_only {
-            "SELECT id, name, port, enabled FROM sources WHERE enabled = 1 AND deleted = 0 ORDER BY port"
-        } else {
-            "SELECT id, name, port, enabled FROM sources WHERE deleted = 0 ORDER BY port"
-        };
-        let mut statement = connection.prepare(sql)?;
+        let mut statement = connection.prepare(
+            "SELECT id, name, port, enabled, NULLIF(collector_id, '') FROM sources
+             WHERE deleted = 0 ORDER BY port, collector_id",
+        )?;
         let rows = statement.query_map([], map_source)?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .context("list sources")
     }
 
-    pub fn create_source(&self, input: &SourceInput) -> Result<Source> {
-        validate_source(input)?;
+    pub fn capture_sources(&self, collector_id: &str) -> Result<Vec<newhatch_protocol::Source>> {
         let connection = self.connection()?;
-        let restored = connection
-            .execute(
-                "UPDATE sources SET name = ?1, enabled = ?2, deleted = 0 WHERE port = ?3 AND deleted = 1",
-                params![input.name.trim(), input.enabled, input.port],
+        // A disabled collector-specific row also overrides the port-only default.
+        let mut statement = connection.prepare(
+            "SELECT id, name, port, enabled FROM sources AS s
+             WHERE deleted = 0 AND enabled = 1 AND
+                (collector_id = ?1 OR (collector_id = '' AND NOT EXISTS (
+                    SELECT 1 FROM sources WHERE collector_id = ?1 AND port = s.port AND deleted = 0
+                ))) ORDER BY port",
+        )?;
+        let rows = statement.query_map([collector_id], |row| {
+            Ok(newhatch_protocol::Source {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                port: row.get(2)?,
+                enabled: row.get(3)?,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .context("load collector sources")
+    }
+
+    pub fn create_source(&self, input: &SourceInput) -> Result<Source> {
+        input.validate()?;
+        let mut connection = self.connection()?;
+        let tx = connection.transaction()?;
+        let values = params![
+            input.name.trim(),
+            input.enabled,
+            input.port,
+            input.collector_id.as_deref().unwrap_or("")
+        ];
+        let restored = tx
+            .query_row(
+                "UPDATE sources SET name = ?1, enabled = ?2, deleted = 0
+             WHERE port = ?3 AND collector_id = ?4 AND deleted = 1
+             RETURNING id, name, port, enabled, NULLIF(collector_id, '')",
+                values,
+                map_source,
             )
+            .optional()
             .context("restore source")?;
-        if restored > 0 {
-            let id = connection.query_row(
-                "SELECT id FROM sources WHERE port = ?1 AND deleted = 0",
-                [input.port],
-                |row| row.get(0),
-            )?;
-            return Ok(Source {
-                id,
-                name: input.name.trim().to_owned(),
-                port: input.port,
-                enabled: input.enabled,
-            });
-        }
-        connection
-            .execute(
-                "INSERT INTO sources(name, port, enabled) VALUES (?1, ?2, ?3)",
-                params![input.name.trim(), input.port, input.enabled],
-            )
-            .context("insert source")?;
-        let id = connection.last_insert_rowid();
-        Ok(Source {
-            id,
-            name: input.name.trim().to_owned(),
-            port: input.port,
-            enabled: input.enabled,
-        })
+        let source = match restored {
+            Some(source) => source,
+            None => tx
+                .query_row(
+                    "INSERT INTO sources(name, enabled, port, collector_id) VALUES (?1, ?2, ?3, ?4)
+                 RETURNING id, name, port, enabled, NULLIF(collector_id, '')",
+                    values,
+                    map_source,
+                )
+                .context("insert source")?,
+        };
+        tx.commit()?;
+        Ok(source)
     }
 
     pub fn update_source(&self, id: i64, input: &SourceInput) -> Result<Option<Source>> {
-        validate_source(input)?;
-        let connection = self.connection()?;
-        let changed = connection
-            .execute(
-                "UPDATE sources SET name = ?1, port = ?2, enabled = ?3 WHERE id = ?4 AND deleted = 0",
-                params![input.name.trim(), input.port, input.enabled, id],
-            )
-            .context("update source")?;
-        if changed == 0 {
-            return Ok(None);
-        }
-        Ok(Some(Source {
-            id,
-            name: input.name.trim().to_owned(),
-            port: input.port,
-            enabled: input.enabled,
-        }))
+        input.validate()?;
+        self.connection()?.query_row(
+            "UPDATE sources SET name = ?1, port = ?2, enabled = ?3, collector_id = COALESCE(?4, collector_id)
+             WHERE id = ?5 AND deleted = 0 RETURNING id, name, port, enabled, NULLIF(collector_id, '')",
+            params![input.name.trim(), input.port, input.enabled, input.collector_id, id], map_source,
+        ).optional().context("update source")
     }
 
     pub fn delete_source(&self, id: i64) -> Result<bool> {
@@ -253,25 +260,15 @@ fn open_connection(path: &Path) -> Result<Connection> {
     Ok(connection)
 }
 
-fn validate_source(input: &SourceInput) -> Result<()> {
-    if input.name.trim().is_empty() {
-        bail!("source name must not be empty");
-    }
-    if input.name.trim().len() > 80 {
-        bail!("source name must not exceed 80 bytes");
-    }
-    if input.port == 0 {
-        bail!("source port must be between 1 and 65535");
-    }
-    Ok(())
-}
-
 fn map_source(row: &Row<'_>) -> rusqlite::Result<Source> {
     Ok(Source {
         id: row.get(0)?,
-        name: row.get(1)?,
-        port: row.get::<_, i64>(2)? as u16,
-        enabled: row.get(3)?,
+        settings: SourceInput {
+            name: row.get(1)?,
+            port: row.get(2)?,
+            enabled: row.get(3)?,
+            collector_id: row.get(4)?,
+        },
     })
 }
 

@@ -45,13 +45,18 @@ The current schema is created idempotently at startup. SQLite uses WAL mode, `sy
 CREATE TABLE sources (
     id          INTEGER PRIMARY KEY,
     name        TEXT NOT NULL,
-    port        INTEGER NOT NULL UNIQUE CHECK (port BETWEEN 1 AND 65535),
+    collector_id TEXT NOT NULL DEFAULT '',
+    port        INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
     enabled     INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-    deleted     INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))
+    deleted     INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+    UNIQUE (collector_id, port)
 );
 ```
 
-Source deletion is soft. Creating a source on a previously deleted port restores that row; active TCP ports remain unique.
+Source deletion is soft. Recreating a collector/port pair restores its original row.
+Startup replaces the legacy port-only constraint in a transaction and preserves Source IDs,
+session and rule references, and deleted rows. The empty collector ID in SQLite denotes
+a port-only Source (null in the API).
 
 ### `segments`
 

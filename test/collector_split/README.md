@@ -9,7 +9,7 @@ This test verifies the remote capture path on one Linux host before deploying it
 docker compose --profile collector --profile test up -d --build analyzer frontend collector test-flag
 ```
 
-3. Add TCP port `18080` as an enabled Source in the UI. The analyzer pushes it to collector, which rebuilds its kernel BPF filter.
+3. Add the collector’s `COLLECTOR_ID` and TCP port `18080` as an enabled Source in the UI. The analyzer pushes it to collector, which rebuilds its kernel BPF filter.
 4. Generate traffic and inspect the resulting session:
 
 ```bash

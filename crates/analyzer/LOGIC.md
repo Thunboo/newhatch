@@ -21,7 +21,7 @@ AuthConfig::from_env + Config::from_env
 - `local` starts live capture inside analyzer;
 - `remote` listens for classified packets from standalone collectors.
 
-Source mutations increment a watch-channel revision. Local capture reloads Sources and rebuilds its BPF filter; remote analyzer pushes the complete active Source snapshot to connected collectors.
+Source mutations increment a watch-channel revision. Local capture reloads Sources and rebuilds its BPF filter; the remote analyzer sends each connected collector its own active Source snapshot.
 
 ## Data Paths
 

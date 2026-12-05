@@ -369,6 +369,7 @@ async fn payload_and_searches_stored_sessions_with_bounded_continuation_and_chai
     let catalog = Catalog::open(dir.path().join("index.sqlite")).unwrap();
     catalog
         .create_source(&SourceInput {
+            collector_id: None,
             name: "web".into(),
             port: 8080,
             enabled: true,
@@ -500,7 +501,7 @@ async fn rejected_mutation_does_not_change_the_catalog() {
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
     let catalog = Catalog::open(dir.path().join("index.sqlite")).unwrap();
-    assert!(catalog.list_sources(false).unwrap().is_empty());
+    assert!(catalog.list_sources().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -846,6 +847,7 @@ async fn buckets_classify_capped_connections_and_more_than_2000_members_per_page
     for (name, port) in [("long-chain", 8080), ("many-chains", 9000)] {
         catalog
             .create_source(&SourceInput {
+                collector_id: None,
                 name: name.into(),
                 port,
                 enabled: true,
@@ -976,6 +978,7 @@ async fn parallel_chain_buckets_and_member_pages_use_exact_membership() {
     let catalog = Catalog::open(dir.path().join("index.sqlite")).unwrap();
     catalog
         .create_source(&SourceInput {
+            collector_id: None,
             name: "web".into(),
             port: 8080,
             enabled: true,
@@ -1085,6 +1088,7 @@ async fn check_owned_rules(highlighting_enabled: bool) {
     for (name, port) in [("web", 8080), ("other", 9000)] {
         catalog
             .create_source(&SourceInput {
+                collector_id: None,
                 name: name.into(),
                 port,
                 enabled: true,
@@ -1483,6 +1487,70 @@ async fn check_owned_rules(highlighting_enabled: bool) {
 }
 
 #[tokio::test]
+async fn sources_are_unique_per_collector_and_override_legacy_ports() {
+    let (app, dir) = app("86400s", "false");
+    let session = login(&app, "").await;
+    let request = |method, path, body| {
+        call(
+            &app,
+            "127.0.0.1:1",
+            method,
+            path,
+            cookie(&session),
+            body,
+            &[],
+        )
+    };
+    let catalog = Catalog::open(dir.path().join("index.sqlite")).unwrap();
+    let port_ids = |collector| {
+        catalog
+            .capture_sources(collector)
+            .unwrap()
+            .into_iter()
+            .map(|s| s.id)
+            .collect::<Vec<_>>()
+    };
+    let legacy = r#"{"name":"web","port":80}"#;
+    let first = r#"{"name":"web","collector_id":"box-a","port":80}"#;
+    let second = r#"{"name":"web","collector_id":"box-b","port":80}"#;
+    for body in [legacy, first, second] {
+        assert_eq!(request("POST", "/api/sources", body).await.status(), 201);
+    }
+    assert_eq!(request("POST", "/api/sources", first).await.status(), 409);
+    assert_eq!(request("PUT", "/api/sources/2", second).await.status(), 409);
+    assert_eq!(
+        request(
+            "POST",
+            "/api/sources",
+            r#"{"name":"web","collector_id":" ","port":22}"#
+        )
+        .await
+        .status(),
+        400
+    );
+    assert_eq!(port_ids("local"), [1]);
+    assert_eq!(port_ids("box-a"), [2]);
+    assert_eq!(port_ids("box-b"), [3]);
+
+    let response = request(
+        "PUT",
+        "/api/sources/2",
+        r#"{"name":"web","enabled":false,"port":80}"#,
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    let source: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(source["collector_id"], "box-a");
+    assert!(port_ids("box-a").is_empty());
+    assert_eq!(port_ids("box-b"), [3]);
+    assert_eq!(request("DELETE", "/api/sources/2", "").await.status(), 204);
+    assert_eq!(port_ids("box-a"), [1]);
+    assert_eq!(request("POST", "/api/sources", first).await.status(), 201);
+    assert_eq!(port_ids("box-a"), [2]);
+}
+
+#[tokio::test]
 async fn export_api_creates_downloads_and_deletes_an_empty_jsonl_file() {
     let (app, _dir) = app("86400s", "false");
     let session = login(&app, "").await;
@@ -1550,6 +1618,7 @@ async fn export_download_streams_more_than_a_session_page_and_twenty_mib() {
     let catalog = Catalog::open(dir.path().join("index.sqlite")).unwrap();
     let source = catalog
         .create_source(&SourceInput {
+            collector_id: None,
             name: "bulk".into(),
             port: 80,
             enabled: true,

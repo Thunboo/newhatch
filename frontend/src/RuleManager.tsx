@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { api } from "./api";
-import { messageOf } from "./format";
+import { formatSource, messageOf } from "./format";
 import { useI18n } from "./i18n";
 import type { AttackRule, RuleCondition, RuleField, RuleInput, Source } from "./types";
 
@@ -72,7 +72,7 @@ export function RuleManager({ sources, onChanged, onClose }: { sources: Source[]
         <fieldset disabled={busy}>
           <label>{t("rules.label")}<input required maxLength={160} value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} /></label>
           <label>{t("rules.source")}<select required value={draft.source_id || ""} onChange={(e) => setDraft({ ...draft, source_id: Number(e.target.value) })}>
-            <option value="" disabled>{t("rules.chooseSource")}</option>{draft.source_id > 0 && !sources.some((s) => s.id === draft.source_id) && <option value={draft.source_id}>#{draft.source_id}</option>}{sources.map((s) => <option value={s.id} key={s.id}>{s.name} :{s.port}</option>)}
+            <option value="" disabled>{t("rules.chooseSource")}</option>{draft.source_id > 0 && !sources.some((s) => s.id === draft.source_id) && <option value={draft.source_id}>#{draft.source_id}</option>}{sources.map((s) => <option value={s.id} key={s.id}>{formatSource(s, t("sources.allCollectors"))}</option>)}
           </select></label>
           <label className="rule-checkbox"><input type="checkbox" checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} />{t("rules.enabled")}</label>
           <label className="rule-checkbox"><input type="checkbox" checked={draft.adjacent} onChange={(e) => setDraft({ ...draft, adjacent: e.target.checked, max_gap: 0 })} />{t("rules.adjacent")}</label>

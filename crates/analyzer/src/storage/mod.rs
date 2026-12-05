@@ -208,6 +208,7 @@ mod tests {
         let catalog = Catalog::open(directory.path().join("index.sqlite")).unwrap();
         let source = catalog
             .create_source(&SourceInput {
+                collector_id: None,
                 name: "web".to_owned(),
                 port: 8080,
                 enabled: true,

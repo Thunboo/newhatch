@@ -5,9 +5,16 @@ pub fn migrate(connection: &Connection) -> Result<()> {
         r#"
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;
-        PRAGMA foreign_keys = ON;
         PRAGMA busy_timeout = 5000;
-
+        "#,
+    )?;
+    // SQLite requires foreign keys off while replacing a referenced table.
+    connection.pragma_update(None, "foreign_keys", false)?;
+    let result = migrate_sources(connection);
+    connection.pragma_update(None, "foreign_keys", true)?;
+    result?;
+    connection.execute_batch(
+        r#"
         CREATE TABLE IF NOT EXISTS attack_rules (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             owner TEXT NOT NULL,
@@ -16,14 +23,6 @@ pub fn migrate(connection: &Connection) -> Result<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_attack_rules_owner ON attack_rules(owner, id);
         CREATE TABLE IF NOT EXISTS catalog_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-
-        CREATE TABLE IF NOT EXISTS sources (
-            id          INTEGER PRIMARY KEY,
-            name        TEXT NOT NULL,
-            port        INTEGER NOT NULL UNIQUE CHECK (port BETWEEN 1 AND 65535),
-            enabled     INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-            deleted     INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))
-        );
 
         CREATE TABLE IF NOT EXISTS segments (
             id          INTEGER PRIMARY KEY,
@@ -102,6 +101,39 @@ pub fn migrate(connection: &Connection) -> Result<()> {
     )
 }
 
+fn migrate_sources(connection: &Connection) -> Result<()> {
+    let tx =
+        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
+    let (exists, scoped): (bool, bool) = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sources')),
+                EXISTS(SELECT 1 FROM pragma_table_info('sources') WHERE name = 'collector_id')",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if !scoped {
+        tx.execute_batch(
+            "CREATE TABLE sources_scoped (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            collector_id TEXT NOT NULL DEFAULT '',
+            port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+            enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+            deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+            UNIQUE (collector_id, port)
+        )",
+        )?;
+        if exists {
+            tx.execute_batch(
+                "INSERT INTO sources_scoped(id, name, port, enabled, deleted)
+                SELECT id, name, port, enabled, deleted FROM sources;
+                DROP TABLE sources;",
+            )?;
+        }
+        tx.execute_batch("ALTER TABLE sources_scoped RENAME TO sources")?;
+    }
+    tx.commit()
+}
+
 #[cfg(test)]
 mod tests {
     use super::migrate;
@@ -124,6 +156,40 @@ mod tests {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         ).unwrap();
         assert_eq!(values, (52, 100, None, None, None));
+    }
+
+    #[test]
+    fn port_only_sources_keep_ids_references_and_deleted_state() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch("PRAGMA foreign_keys = ON;
+            CREATE TABLE sources(id INTEGER PRIMARY KEY, name TEXT, port INTEGER UNIQUE, enabled INTEGER, deleted INTEGER);
+            INSERT INTO sources VALUES (7, 'web', 80, 1, 0), (12, 'old', 22, 0, 1);
+            CREATE TABLE attack_rules(id INTEGER PRIMARY KEY, owner TEXT, source_id INTEGER REFERENCES sources(id), definition TEXT);
+            INSERT INTO attack_rules VALUES (1, 'team', 7, '{}');").unwrap();
+        migrate(&connection).unwrap();
+        migrate(&connection).unwrap();
+        let retained: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM sources WHERE collector_id = '' AND
+             ((id = 7 AND port = 80 AND enabled AND NOT deleted) OR
+              (id = 12 AND port = 22 AND NOT enabled AND deleted))",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(retained, 2);
+        let orphaned: i64 = connection
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(orphaned, 0);
+        connection
+            .execute(
+                "INSERT INTO sources(name, collector_id, port) VALUES ('new web', 'box', 80)",
+                [],
+            )
+            .unwrap();
     }
 
     #[test]

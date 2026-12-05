@@ -21,9 +21,15 @@ are defined in [authentication](authentication.md).
 
 ## Sources and collectors
 
-Sources support name/TCP-port creation, enable/disable, deletion and local
-search/sort by name or port. Ports are unique; recreating a deleted port restores
-its soft-deleted Source. Enabled-port changes replace analyzer/collector BPF.
+Choose or enter the collector's exact COLLECTOR_ID and its TCP port when adding a
+Source. You can enter the ID before the collector connects. Local capture uses
+`local` automatically. Search by name, collector or port, and sort by name or port.
+Each collector can have one Source per port. Recreating a deleted pair restores
+its Source ID. Port-only Sources from previous versions appear as **All collectors**.
+A specific pair takes precedence on its collector, including when disabled.
+Deleting that pair exposes the port-only Source again. The API accepts
+`collector_id` on POST and PUT. Omitting it on POST retains the port-only behavior,
+and omitting it on PUT preserves the current assignment.
 Suricata's separate filter is not synchronized.
 
 Collectors exposes remote connection/drop/reconnect counters. Capture remains

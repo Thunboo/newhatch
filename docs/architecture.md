@@ -21,7 +21,7 @@ flowchart TD
 
 ## Capture and Sources
 
-A Source is id/name/TCP port/enabled state. Enabled ports generate classic BPF
+A Source identifies a TCP port on a collector. The enabled ports for each collector generate classic BPF
 installed with SO_ATTACH_FILTER before userspace. Source changes rebuild the
 socket/filter; no enabled Sources pauses capture.
 
@@ -83,8 +83,9 @@ crates/protocol owns shared types and the versioned transport.
 Collectors are diskless: capture/classification, an in-memory Source snapshot,
 bounded queue, reconnect/backoff and counters. Analyzer owns every heavy concern:
 reassembly, flag/protocol analysis, storage, API/auth and chain queries.
-After handshake and each Source revision, analyzer pushes all active Sources;
-collector rebuilds BPF.
+After handshake and each Source revision, the analyzer sends each collector its
+effective enabled Sources and admits packets for those Source IDs and server ports.
+The collector rebuilds BPF from the existing SetSources message.
 
 Collector connects to ANALYZER_CONNSTR; remote analyzer listens on LISTEN_CONNSTR.
 IP/FQDN endpoints include ports; literal IPv6 is bracketed. Collector resolves DNS

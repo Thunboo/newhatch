@@ -128,11 +128,9 @@ impl FlowWorker {
         };
         // A reused endpoint tuple is not the same TCP connection. Retransmitted
         // SYNs keep the same ISN; a new client ISN starts a new assembly state.
-        if self
-            .flows
-            .get(&key)
-            .is_some_and(|flow| flow.is_new_connection(&classified))
-        {
+        if self.flows.get(&key).is_some_and(|flow| {
+            flow.source_id != classified.source_id || flow.is_new_connection(&classified)
+        }) {
             if let Some(flow) = self.flows.remove(&key) {
                 self.store_all(flow.finish(true, &self.flag_regex));
             }
@@ -1519,6 +1517,7 @@ mod atomic_tests {
         let catalog = Catalog::open(directory.path().join("index.sqlite")).unwrap();
         catalog
             .create_source(&SourceInput {
+                collector_id: None,
                 name: "test".into(),
                 port: 8080,
                 enabled: true,

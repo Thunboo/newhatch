@@ -5,8 +5,10 @@ use anyhow::{Context, Result};
 use tokio::sync::{mpsc, watch};
 
 #[cfg(target_os = "linux")]
-use crate::{domain::Source, flow::worker_index};
+use crate::flow::worker_index;
 use crate::{flow::IngressPacket, storage::Catalog};
+#[cfg(target_os = "linux")]
+use newhatch_protocol::Source;
 
 pub async fn run(
     interface: String,
@@ -38,7 +40,7 @@ pub async fn run(
 
 #[cfg(target_os = "linux")]
 async fn load_sources(catalog: Catalog) -> Result<Arc<Vec<Source>>> {
-    tokio::task::spawn_blocking(move || catalog.list_sources(true))
+    tokio::task::spawn_blocking(move || catalog.capture_sources("local"))
         .await
         .context("source loader task panicked")?
         .map(Arc::new)

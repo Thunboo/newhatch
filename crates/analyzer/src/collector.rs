@@ -187,7 +187,7 @@ async fn handle_connection(
         .context("collector Hello timeout")??;
     let collector_id = match hello.body {
         Some(Body::CollectorHello(hello))
-            if !hello.collector_id.trim().is_empty() && hello.collector_id.len() <= 128 =>
+            if crate::domain::valid_collector_id(&hello.collector_id) =>
         {
             hello.collector_id
         }
@@ -197,13 +197,13 @@ async fn handle_connection(
     let result = async {
         write_frame(&mut writer, &Envelope::new(Body::HelloAck(HelloAck { server_time_micros: unix_micros() }))).await?;
         let revision = *source_revision.borrow();
-        let mut active_source_ids = send_sources(&catalog, revision, &mut writer).await?;
+        let mut active_source_ports = send_sources(&catalog, &collector_id, revision, &mut writer).await?;
         loop {
             tokio::select! {
                 message = read_frame(&mut reader) => match message?.body {
                     Some(Body::Packet(packet)) => {
                         let packet = ClassifiedPacket::try_from(packet)?;
-                        if !active_source_ids.contains(&packet.source_id) { continue; }
+                        if active_source_ports.get(&packet.source_id) != Some(&packet.flow_key.server.port) { continue; }
                         registry.activity(&collector_id);
                         let worker = worker_index(&collector_id, &packet.flow_key, workers.len());
                         if workers[worker].try_send(IngressPacket { collector_id: collector_id.clone(), packet }).is_err() { registry.receiver_drop(&collector_id); }
@@ -216,7 +216,7 @@ async fn handle_connection(
                 changed = source_revision.changed() => {
                     changed.context("source revision channel closed")?;
                     let revision = *source_revision.borrow();
-                    active_source_ids = send_sources(&catalog, revision, &mut writer).await?;
+                    active_source_ports = send_sources(&catalog, &collector_id, revision, &mut writer).await?;
                 }
             }
         }
@@ -230,21 +230,26 @@ async fn handle_connection(
 
 async fn send_sources<W: tokio::io::AsyncWrite + Unpin>(
     catalog: &Catalog,
+    collector_id: &str,
     revision: u64,
     writer: &mut W,
-) -> Result<HashSet<i64>> {
+) -> Result<HashMap<i64, u16>> {
     let catalog = catalog.clone();
-    let sources = tokio::task::spawn_blocking(move || catalog.list_sources(true))
+    let collector_id = collector_id.to_owned();
+    let sources = tokio::task::spawn_blocking(move || catalog.capture_sources(&collector_id))
         .await
         .context("source loader panicked")??;
-    let ids = sources.iter().map(|source| source.id).collect();
+    let ports = sources
+        .iter()
+        .map(|source| (source.id, source.port))
+        .collect();
     let sources = sources.iter().map(WireSource::from).collect();
     write_frame(
         writer,
         &Envelope::new(Body::SetSources(SetSources { revision, sources })),
     )
     .await?;
-    Ok(ids)
+    Ok(ports)
 }
 
 fn unix_micros() -> i64 {
@@ -309,9 +314,16 @@ mod tests {
         let catalog = Catalog::open(directory.path().join("index.sqlite")).unwrap();
         let source = catalog
             .create_source(&SourceInput {
+                collector_id: Some("test-box".into()),
                 name: "web".into(),
                 port: 8080,
                 enabled: true,
+            })
+            .unwrap();
+        let other = catalog
+            .create_source(&SourceInput {
+                collector_id: Some("other-box".into()),
+                ..source.settings.clone()
             })
             .unwrap();
         let (revision_tx, revision_rx) = watch::channel(0u64);
@@ -349,11 +361,12 @@ mod tests {
         ));
         let initial = read_frame(&mut client).await.unwrap();
         assert!(
-            matches!(initial.body, Some(Body::SetSources(ref update)) if update.sources.len() == 1)
+            matches!(initial.body, Some(Body::SetSources(ref update)) if update.sources.len() == 1 && update.sources[0].id == source.id)
         );
 
         catalog
             .create_source(&SourceInput {
+                collector_id: None,
                 name: "ssh".into(),
                 port: 22,
                 enabled: true,
@@ -390,6 +403,11 @@ mod tests {
                 payload: b"hello".to_vec(),
             },
         };
+        let mut foreign_packet = PacketMessage::from(&packet);
+        foreign_packet.source_id = other.id;
+        write_frame(&mut client, &Envelope::new(Body::Packet(foreign_packet)))
+            .await
+            .unwrap();
         write_frame(
             &mut client,
             &Envelope::new(Body::Packet(PacketMessage::from(&packet))),
@@ -400,6 +418,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+        assert_eq!(ingress.packet.source_id, source.id);
         assert_eq!(ingress.collector_id, "test-box");
         assert_eq!(ingress.packet.packet.payload, b"hello");
         drop(client);

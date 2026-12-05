@@ -1,4 +1,8 @@
-import type { Protocol } from "./types";
+import type { Protocol, Source } from "./types";
+
+export function formatSource(source: Source, allCollectors: string): string {
+  return `${source.name} (${source.collector_id ?? allCollectors}:${source.port})`;
+}
 
 export function protocolLabel(protocol: Protocol, rawTcpLabel: string): string {
   return protocol === "raw_tcp" ? rawTcpLabel : protocol === "websocket" ? "WebSocket" : "HTTP";

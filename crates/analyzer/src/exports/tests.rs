@@ -16,6 +16,7 @@ fn snapshot_includes_whole_sessions_in_end_time_order_and_survives_retention() {
     let source = |name: &str, port| {
         catalog
             .create_source(&SourceInput {
+                collector_id: None,
                 name: name.into(),
                 port,
                 enabled: true,

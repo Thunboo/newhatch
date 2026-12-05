@@ -1,4 +1,5 @@
 export type Source = {
+  collector_id: string | null;
   id: number;
   name: string;
   port: number;

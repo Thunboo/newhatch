@@ -28,7 +28,7 @@ import { useI18n } from "./i18n";
 import { decodeDisplayEscapes } from "./payloadDisplay";
 import { Stream } from "./Stream";
 import type { PayloadMode } from "./Stream";
-import { formatBytes, formatDateTime, formatEndpoint, formatTime, messageOf, protocolLabel } from "./format";
+import { formatBytes, formatDateTime, formatEndpoint, formatSource, formatTime, messageOf, protocolLabel } from "./format";
 import { TrafficFilters } from "./TrafficFilters";
 import type { TrafficFilterProps } from "./TrafficFilters";
 import { useTrafficFilters } from "./useTrafficFilters";
@@ -49,7 +49,7 @@ import type {
 type View = "sessions" | "sources" | "collectors" | "exports";
 type SourceSort = "name-asc" | "name-desc" | "port-asc" | "port-desc";
 
-const emptySource: SourceInput = { name: "", port: 8080, enabled: true };
+const emptySource: SourceInput = { collector_id: null, name: "", port: 8080, enabled: true };
 const LIVE_REFRESH_INTERVAL_MS = 5_000;
 const LIVE_EDGE_THRESHOLD_PX = 80;
 
@@ -84,7 +84,7 @@ function AuthenticatedApp({ onLogout, username }: { onLogout: () => Promise<void
   const [online, setOnline] = useState(false);
   const [sources, setSources] = useState<Source[]>([]);
   const [collectors, setCollectors] = useState<Collector[]>([]);
-  const [analyzerMode, setAnalyzerMode] = useState<"local" | "remote">("local");
+  const [analyzerMode, setAnalyzerMode] = useState<"local" | "remote" | null>(null);
   const [grouped, setGrouped] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -294,7 +294,7 @@ function AuthenticatedApp({ onLogout, username }: { onLogout: () => Promise<void
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (view === "sessions" && !grouped && !selected && !filters.payload?.length && atLiveEdge) void refreshSessions();
-      if (view === "collectors" || analyzerMode === "remote") void loadCollectors();
+      if (view === "collectors" || analyzerMode !== "local") void loadCollectors();
     }, LIVE_REFRESH_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [analyzerMode, atLiveEdge, filters.payload, grouped, loadCollectors, refreshSessions, selected, view]);
@@ -374,7 +374,7 @@ function AuthenticatedApp({ onLogout, username }: { onLogout: () => Promise<void
         ) : view === "exports" ? (
           <ExportsView sources={sources} />
         ) : view === "sources" ? (
-          <SourcesView sources={sources} onChanged={loadSources} />
+          <SourcesView sources={sources} mode={analyzerMode} collectors={collectors} onChanged={loadSources} />
         ) : (
           <CollectorsView mode={analyzerMode} collectors={collectors} onRefresh={() => void loadCollectors()} />
         )}
@@ -386,7 +386,7 @@ function AuthenticatedApp({ onLogout, username }: { onLogout: () => Promise<void
   );
 }
 
-function CollectorsView({ mode, collectors, onRefresh }: { mode: "local" | "remote"; collectors: Collector[]; onRefresh: () => void }) {
+function CollectorsView({ mode, collectors, onRefresh }: { mode: "local" | "remote" | null; collectors: Collector[]; onRefresh: () => void }) {
   const { locale, t } = useI18n();
   return (
     <>
@@ -517,7 +517,12 @@ function SessionsView(props: SessionsViewProps) {
   );
 }
 
-function SourcesView({ sources, onChanged }: { sources: Source[]; onChanged: () => Promise<void> }) {
+function SourcesView({ sources, mode, collectors, onChanged }: {
+  sources: Source[];
+  mode: "local" | "remote" | null;
+  collectors: Collector[];
+  onChanged: () => Promise<void>;
+}) {
   const { locale, t } = useI18n();
   const [draft, setDraft] = useState<SourceInput>(emptySource);
   const [error, setError] = useState<string | null>(null);
@@ -525,10 +530,17 @@ function SourcesView({ sources, onChanged }: { sources: Source[]; onChanged: () 
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SourceSort>("name-asc");
 
+  const collectorId = mode === "local" ? "local" : draft.collector_id ?? "";
+  const collectorIds = new Set(collectors.map((collector) => collector.collector_id));
+  for (const source of sources) {
+    if (source.collector_id) collectorIds.add(source.collector_id);
+  }
+
   const visibleSources = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
     const filtered = sources.filter((source) => (
       source.name.toLocaleLowerCase().includes(normalizedQuery)
+      || (source.collector_id ?? t("sources.allCollectors")).toLocaleLowerCase().includes(normalizedQuery)
       || String(source.port).includes(normalizedQuery)
     ));
 
@@ -539,15 +551,15 @@ function SourcesView({ sources, onChanged }: { sources: Source[]; onChanged: () 
         : left.port - right.port;
       return direction * (comparison || left.id - right.id);
     });
-  }, [locale, query, sort, sources]);
+  }, [locale, query, sort, sources, t]);
 
   async function create(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      await api.createSource(draft);
-      setDraft(emptySource);
+      await api.createSource({ ...draft, collector_id: collectorId });
+      setDraft({ ...emptySource, collector_id: collectorId });
       await onChanged();
     } catch (caught) {
       setError(messageOf(caught, t("error.unexpected")));
@@ -558,13 +570,13 @@ function SourcesView({ sources, onChanged }: { sources: Source[]; onChanged: () 
 
   async function toggle(source: Source) {
     try {
-      await api.updateSource(source.id, { name: source.name, port: source.port, enabled: !source.enabled });
+      await api.updateSource(source.id, { name: source.name, collector_id: source.collector_id, port: source.port, enabled: !source.enabled });
       await onChanged();
     } catch (caught) { setError(messageOf(caught, t("error.unexpected"))); }
   }
 
   async function remove(source: Source) {
-    if (!window.confirm(t("sources.deleteConfirm", { name: source.name }))) return;
+    if (!window.confirm(t("sources.deleteConfirm", { name: formatSource(source, t("sources.allCollectors")) }))) return;
     try {
       await api.deleteSource(source.id);
       await onChanged();
@@ -576,9 +588,14 @@ function SourcesView({ sources, onChanged }: { sources: Source[]; onChanged: () 
       <header className="page-header"><div><h1>{t("nav.sources")}</h1><p>{t("sources.subtitle")}</p></div></header>
       <form className="source-form" onSubmit={create}>
         <label>{t("sources.name")}<input required maxLength={80} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="web" /></label>
+        <label>{t("chains.collector")}
+          <input required list="source-collector-ids" value={collectorId} disabled={mode !== "remote"}
+            placeholder="COLLECTOR_ID" onChange={(event) => setDraft({ ...draft, collector_id: event.target.value })} />
+          <datalist id="source-collector-ids">{Array.from(collectorIds).sort().map((id) => <option key={id} value={id} />)}</datalist>
+        </label>
         <label>{t("sources.tcpPort")}<input required type="number" min={1} max={65535} value={draft.port} onChange={(event) => setDraft({ ...draft, port: Number(event.target.value) })} /></label>
         <label className="enabled-field"><input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} /> {t("sources.enabled")}</label>
-        <button className="primary-button" disabled={saving}><Plus size={16} /> {t("sources.add")}</button>
+        <button className="primary-button" disabled={saving || !mode || !collectorId.trim()}><Plus size={16} /> {t("sources.add")}</button>
       </form>
       {error && <div className="error-strip"><AlertTriangle size={16} /> {error}</div>}
       <section className="source-tools" aria-label={t("sources.controls")}>
@@ -604,10 +621,11 @@ function SourcesView({ sources, onChanged }: { sources: Source[]; onChanged: () 
         </label>
       </section>
       <div className="source-list">
-        <div className="source-list-head"><span>{t("sources.name")}</span><span>{t("sources.port")}</span><span>{t("sources.status")}</span><span></span></div>
+        <div className="source-list-head"><span>{t("sources.name")}</span><span>{t("chains.collector")}</span><span>{t("sources.port")}</span><span>{t("sources.status")}</span><span></span></div>
         {visibleSources.map((source) => (
           <div className="source-row" key={source.id}>
             <span className="source-title"><Network size={16} /> {source.name}</span>
+            <span className="source-collector mono">{source.collector_id ?? t("sources.allCollectors")}</span>
             <span className="mono">{source.port}</span>
             <button className={source.enabled ? "status-toggle enabled" : "status-toggle"} onClick={() => void toggle(source)}>
               <span>{source.enabled ? <Check size={12} /> : null}</span>{source.enabled ? t("sources.enabled") : t("sources.disabled")}
