@@ -97,6 +97,9 @@ On each connection, CollectorHello can include the source IP of the collector's
 connected TCP socket as local_ip. This can be loopback when the collector uses
 a local SSH forwarding socket. The analyzer exposes local_ip alongside the TCP
 peer it observed. Admission via ALLOWED_COLLECTORS uses the observed peer.
+The collector logs the socket endpoints and the outgoing CollectorHello fields
+at INFO before sending the greeting. It logs `collector connected` after
+receiving HelloAck and the initial Sources.
 
 Collector QUEUE_CAPACITY defaults to 8192 classified packets. A full queue drops
 and counts new packets rather than growing memory.

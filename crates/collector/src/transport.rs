@@ -72,15 +72,21 @@ async fn connect_once(
         .await
         .with_context(|| format!("connect to receiver {receiver_addr}"))?;
     stream.set_nodelay(true).context("set TCP_NODELAY")?;
-    let local_ip = stream.local_addr().ok().map(|addr| addr.ip().to_string());
-    write_frame(
-        &mut stream,
-        &Envelope::new(Body::CollectorHello(CollectorHello {
-            collector_id: collector_id.to_owned(),
-            local_ip,
-        })),
-    )
-    .await?;
+    let local_addr = stream.local_addr().ok();
+    let peer_addr = stream.peer_addr().ok();
+    let hello = CollectorHello {
+        collector_id: collector_id.to_owned(),
+        local_ip: local_addr.map(|addr| addr.ip().to_string()),
+    };
+    tracing::info!(
+        %receiver_addr,
+        collector_id = hello.collector_id.as_str(),
+        local_ip = ?hello.local_ip,
+        ?local_addr,
+        ?peer_addr,
+        "TCP connection established, sending CollectorHello"
+    );
+    write_frame(&mut stream, &Envelope::new(Body::CollectorHello(hello))).await?;
     let ack = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut stream))
         .await
         .context("receiver HelloAck timeout")??;
@@ -88,7 +94,9 @@ async fn connect_once(
         anyhow::bail!("receiver did not acknowledge collector");
     }
     receive_sources(&mut stream, sources).await?;
-    tracing::info!(%receiver_addr, collector_id, "collector connected");
+    tracing::info!(
+        %receiver_addr, collector_id, ?local_addr, ?peer_addr, "collector connected"
+    );
 
     let (mut reader, mut writer) = stream.into_split();
     let mut report = tokio::time::interval(Duration::from_secs(2));
