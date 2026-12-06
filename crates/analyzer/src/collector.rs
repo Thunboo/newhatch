@@ -29,6 +29,8 @@ pub struct CollectorStatus {
     pub collector_id: String,
     pub connected: bool,
     pub peer: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_ip: Option<IpAddr>,
     pub connected_at: i64,
     pub last_activity: i64,
     pub captured_packets: u64,
@@ -53,7 +55,7 @@ impl CollectorRegistry {
         values
     }
 
-    fn connected(&self, id: &str, peer: SocketAddr) {
+    fn connected(&self, id: &str, peer: SocketAddr, local_ip: Option<IpAddr>) {
         let now = unix_micros();
         self.0.write().expect("collector registry poisoned").insert(
             id.to_owned(),
@@ -61,6 +63,7 @@ impl CollectorRegistry {
                 collector_id: id.to_owned(),
                 connected: true,
                 peer: peer.to_string(),
+                local_ip,
                 connected_at: now,
                 last_activity: now,
                 captured_packets: 0,
@@ -185,15 +188,18 @@ async fn handle_connection(
     let hello = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut reader))
         .await
         .context("collector Hello timeout")??;
-    let collector_id = match hello.body {
+    let (collector_id, local_ip) = match hello.body {
         Some(Body::CollectorHello(hello))
             if !hello.collector_id.trim().is_empty() && hello.collector_id.len() <= 128 =>
         {
-            hello.collector_id
+            (
+                hello.collector_id,
+                hello.local_ip.and_then(|ip| ip.parse().ok()),
+            )
         }
         _ => anyhow::bail!("first collector message must be a valid CollectorHello"),
     };
-    registry.connected(&collector_id, peer);
+    registry.connected(&collector_id, peer, local_ip);
     let result = async {
         write_frame(&mut writer, &Envelope::new(Body::HelloAck(HelloAck { server_time_micros: unix_micros() }))).await?;
         let revision = *source_revision.borrow();
@@ -271,7 +277,7 @@ mod tests {
     #[test]
     fn registry_tracks_disconnect_and_stats() {
         let registry = CollectorRegistry::default();
-        registry.connected("one", "127.0.0.1:1234".parse().unwrap());
+        registry.connected("one", "127.0.0.1:1234".parse().unwrap(), None);
         registry.update_stats(
             "one",
             Stats {
@@ -285,6 +291,10 @@ mod tests {
         registry.disconnected("one", None);
         let status = registry.list().pop().unwrap();
         assert!(!status.connected);
+        assert!(serde_json::to_value(&status)
+            .unwrap()
+            .get("local_ip")
+            .is_none());
         assert_eq!(status.captured_packets, 4);
         assert_eq!(status.reconnect_count, 2);
     }
@@ -339,6 +349,7 @@ mod tests {
             &mut client,
             &Envelope::new(Body::CollectorHello(CollectorHello {
                 collector_id: "test-box".into(),
+                local_ip: Some("192.0.2.42".into()),
             })),
         )
         .await
@@ -347,6 +358,9 @@ mod tests {
             read_frame(&mut client).await.unwrap().body,
             Some(Body::HelloAck(_))
         ));
+        let status = serde_json::to_value(&registry.list()[0]).unwrap();
+        assert_eq!(status["local_ip"], "192.0.2.42");
+        assert_eq!(status["peer"], client.local_addr().unwrap().to_string());
         let initial = read_frame(&mut client).await.unwrap();
         assert!(
             matches!(initial.body, Some(Body::SetSources(ref update)) if update.sources.len() == 1)

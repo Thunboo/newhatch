@@ -11,6 +11,7 @@ export type Collector = {
   collector_id: string;
   connected: boolean;
   peer: string;
+  local_ip?: string;
   connected_at: number;
   last_activity: number;
   captured_packets: number;

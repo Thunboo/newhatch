@@ -72,10 +72,12 @@ async fn connect_once(
         .await
         .with_context(|| format!("connect to receiver {receiver_addr}"))?;
     stream.set_nodelay(true).context("set TCP_NODELAY")?;
+    let local_ip = stream.local_addr().ok().map(|addr| addr.ip().to_string());
     write_frame(
         &mut stream,
         &Envelope::new(Body::CollectorHello(CollectorHello {
             collector_id: collector_id.to_owned(),
+            local_ip,
         })),
     )
     .await?;

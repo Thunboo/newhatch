@@ -93,6 +93,8 @@ pub mod envelope {
 pub struct CollectorHello {
     #[prost(string, tag = "1")]
     pub collector_id: String,
+    #[prost(string, optional, tag = "2")]
+    pub local_ip: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -355,6 +357,26 @@ fn parse_ip(bytes: Vec<u8>) -> Result<IpAddr, ProtocolError> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn collector_hello_is_compatible_with_legacy_message() {
+        #[derive(Clone, PartialEq, Message)]
+        struct LegacyCollectorHello {
+            #[prost(string, tag = "1")]
+            collector_id: String,
+        }
+
+        let legacy = LegacyCollectorHello {
+            collector_id: "vulnbox-1".into(),
+        };
+        let mut hello = CollectorHello::decode(legacy.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(hello.collector_id, legacy.collector_id);
+        assert!(hello.local_ip.is_none());
+
+        hello.local_ip = Some("192.0.2.42".into());
+        let decoded = LegacyCollectorHello::decode(hello.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded, legacy);
+    }
+
     #[tokio::test]
     async fn packet_and_control_messages_round_trip() {
         let packet = ClassifiedPacket {
@@ -390,6 +412,7 @@ mod tests {
         let messages = vec![
             Envelope::new(envelope::Body::CollectorHello(CollectorHello {
                 collector_id: "vulnbox-1".into(),
+                local_ip: Some("2001:db8::42".into()),
             })),
             Envelope::new(envelope::Body::Packet(PacketMessage::from(&packet))),
             Envelope::new(envelope::Body::SetSources(SetSources {

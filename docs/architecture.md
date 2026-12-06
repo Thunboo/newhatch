@@ -93,6 +93,11 @@ resolved from FQDNs at analyzer startup; empty admits any host. DNS allowlist
 changes require analyzer restart. Transport has no application authentication
 or encryption yet; PSK hardening is deferred.
 
+On each connection, CollectorHello can include the source IP of the collector's
+connected TCP socket as local_ip. This can be loopback when the collector uses
+a local SSH forwarding socket. The analyzer exposes local_ip alongside the TCP
+peer it observed. Admission via ALLOWED_COLLECTORS uses the observed peer.
+
 Collector QUEUE_CAPACITY defaults to 8192 classified packets. A full queue drops
 and counts new packets rather than growing memory.
 Deployment commands/configuration are in [README](../README.md).

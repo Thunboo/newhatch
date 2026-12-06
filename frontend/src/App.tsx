@@ -409,7 +409,10 @@ function CollectorsView({ mode, collectors, onRefresh }: { mode: "local" | "remo
           <article className="collector-row" key={collector.collector_id}>
             <div className="collector-identity">
               <span className={collector.connected ? "collector-state online" : "collector-state"} />
-              <div><strong>{collector.collector_id}</strong><span className="mono">{collector.peer}</span></div>
+              <div>
+                <strong>{collector.collector_id}</strong>
+                <span className="mono" title={t("collectors.peer", { peer: collector.peer })}>{collector.local_ip ?? collector.peer}</span>
+              </div>
             </div>
             <CollectorMetric label={t("collectors.captured")} value={collector.captured_packets} />
             <CollectorMetric label={t("collectors.sent")} value={collector.sent_packets} />

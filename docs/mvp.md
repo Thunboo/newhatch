@@ -26,8 +26,12 @@ search/sort by name or port. Ports are unique; recreating a deleted port restore
 its soft-deleted Source. Enabled-port changes replace analyzer/collector BPF.
 Suricata's separate filter is not synchronized.
 
-Collectors exposes remote connection/drop/reconnect counters. Capture remains
-independent of the selected browsing screen. Local/split setup is in [README](../README.md).
+Collectors shows connection, drop and reconnect counters and the collector's
+outgoing IP when available. Hover over the address to see the analyzer's TCP
+peer. Older collectors display that peer directly. See the [collector
+transport](architecture.md#remote-collector-boundary) for address details.
+Capture remains independent of the selected browsing screen. Local/split setup
+is in [README](../README.md).
 
 ## Session List
 
